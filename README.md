@@ -25,4 +25,4 @@ Serve the folder over HTTP (`python3 -m http.server`) and open it. Installable a
 - Only tested in headless Chromium, for startup.
 
 ## Credits
-Derived from [Takure](https://github.com/evitto/Takure); see `LICENSE-Takure`.
+Derived from [Takure](https://github.com/evitto/Takure). MIT license, see `LICENSE`.
