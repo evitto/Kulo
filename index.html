@@ -1,0 +1,1023 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Kulô</title><link rel="icon" href="icons/favicon.png">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#232325"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><script src="pwa.js" defer></script>
+
+<link rel="stylesheet" href="kulo-core.css"></head>
+<body>
+<dialog id="dn"><form method="dialog"><span style="grid-column:1/3;font-weight:600">New scene</span><label>Name</label><input id="nn" value="Untitled"><label>Size</label><span class="r" style="display:flex;gap:4px"><input id="nw_" type="number" value="1920" min="16" max="4096"><input id="nh_" type="number" value="1080" min="16" max="4096"></span><label>Overscan</label><input id="nbl" type="number" value="300" min="0" max="1000"><label>FPS</label><input id="nf" type="number" value="12" min="1" max="60"><label>Background</label><span><input id="nbg" type="checkbox" title="Background" checked onchange="nb.disabled=!this.checked"> <input id="nb" type="color" value="#ffffff" title="Background color"></span><menu><button type="button" value="x">Cancel</button><button type="button" value="ok">Create</button></menu></form></dialog>
+<script>const APP='scene';</script>
+<script src="brushes/brushes.js"></script>
+<script src="kulo-core.js"></script>
+<script>
+"use strict";
+/* ---------- Timeline UI ---------- */
+/* the timeline has no fixed length: draw past everything in use and past the visible area, and grow on scroll */
+function tlLen(){const d=S.doc,sc=$('#tl'),w=sc.clientWidth||innerWidth;return Math.max(d.end+1,S.cur+1,...d.layers.map(lend),Math.ceil(((S.sl??sc.scrollLeft)+w)/S.cw))+30}
+const labelStep=()=>[5,10,20,50,100].find(k=>k*S.cw>=28)||200;
+const numCell=i=>{const z=S.doc.z||0,n=i-z+1;return `<i class="num${i==S.cur?' c':''}${i<z?' neg':''}${i==z&&z?' z0':''}" data-i="${i}">${!i||n%labelStep()==0||(n==1&&z)?n:''}</i>`};
+function grow(){const row=$('#tl .cells');if(!S.doc||!row)return;let i=row.children.length;const n=tlLen();if(n<=i)return;let h='';for(;i<n;i++)h+=numCell(i);row.insertAdjacentHTML('beforeend',h);$$('#tl .lane').forEach(l=>l.style.width=`calc(${n} * var(--cw,22px))`)}
+function marks(){const d=S.doc,a=$('#tl .rg.s'),b=$('#tl .rg.e');if(!a)return;a.style.left=`calc(${CTLW}px + ${d.start} * var(--cw,22px))`;b.style.left=`calc(${CTLW}px + ${d.end+1} * var(--cw,22px))`;const o=$('#tl .out.l'),q=$('#tl .out.r');o.style.left=CTLW+'px';o.style.width=`calc(${d.start} * var(--cw,22px))`;q.style.left=b.style.left;q.style.right='0';
+a.title=`Start: frame ${d.start+1-(d.z||0)}`;b.title=`End: frame ${d.end+1-(d.z||0)}`}
+function tl(){const d=S.doc,n=tlLen();let h=`<div id="tlin"><div class="row"><div class="ctl">${lycBtn()}${tlcBtn}<b class="rz" title="Resize"></b></div><div class="cells">`;for(let i=0;i<n;i++)h+=numCell(i);h+='</div></div>';
+for(const l of [...d.layers].reverse()){if(isAL(l)){h+=audRow(l,n);continue}h+=`<div class="row" data-r="${l.id}"><div class="ctl${l.id==S.lid?' a':''}${l.color?' col':''}${l.locked?' lk':''}" data-l="${l.id}" style="--lc:${l.color||'transparent'}"><button class="grip" title="Reorder">${ic('grip')}</button><span class="ty" title="${l.type=='raster'?'Raster':'Vector'} layer">${ic(l.type=='raster'?'ras':'vec')}</span><span class="nm" title="Rename">${l.name.replace(/</g,'&lt;')}</span><span class="ch" title="${l.name.replace(/</g,'&lt;').replace(/\"/g,'&quot;')}">${chOf(l.name)}</span><div class="op" title="Opacity" style="--f:${Math.round(l.op*100)}%"><span>${Math.round(l.op*100)}%</span></div>${btn(l.vis?'eye':'eyeoff','Visibility',l.vis?'':'')}${l.type=='raster'?btn('lock','Alpha lock',l.lock?'on':''):''}${btn('onion','Onion skin',l.onion?'on':'')}${l.type=='vector'?btn(...BOIL_BTN[+l.boilStop||0]).replace(/data-a="\w+"/,'data-a="boil"'):''}${lkBtn(l)}${btn('more','Layer options')}<b class="rz" title="Resize"></b></div><div class="lane${l.id==S.lid?' a':''}${l.color?' col':''}${l.locked?' lk':''}" data-l="${l.id}" style="--lc:${l.color||'transparent'};width:calc(${n} * var(--cw,22px))">`;
+let s=0;for(const c of l.clips){if(c.cy)h+=cyHTML(l,c,s);else if(c.f)h+=`<div class="clip${c.f.img||c.f.strokes.length?' h':''}${S.csel.has(c.id)?' sel':''}" data-c="${c.id}" style="left:calc(${s} * var(--cw,22px));width:calc(${c.d} * var(--cw,22px) - 1px)"><b class="hnd" title="Hold"></b></div>`;s+=c.d}
+h+=(l.locked?'<i class="lkh"></i>':'')+'</div></div>'}
+h+='<div id="ph"></div><div id="mk" hidden></div><div class="out l"></div><div class="out r"></div><div class="rg s" data-m="start"><b></b></div><div class="rg e" data-m="end"><b></b></div></div>';
+const sc=$('#tl');const x=sc.scrollLeft,y=sc.scrollTop;sc.innerHTML=h;{const e=!!ceInfo();$('#tlin').classList.toggle('cye',e);$('#cyb').hidden=!e}sc.scrollLeft=x;sc.scrollTop=y;marks();head();paintWaves();selBarSync();lyMark()}
+function head(auto){const p=$('#ph');if(!p||!S.doc)return;p.style.left=`calc(${CTLW}px + ${S.cur} * var(--cw,22px))`;p.style.width='var(--cw,22px)';$$('#tl .num').forEach((n,i)=>n.classList.toggle('c',i==S.cur));
+if(auto){const sc=$('#tl'),x=CTLW+S.cur*S.cw;if(x<sc.scrollLeft+CTLW)sc.scrollLeft=Math.max(0,x-CTLW);else if(x+S.cw>sc.scrollLeft+sc.clientWidth)sc.scrollLeft=x+S.cw-sc.clientWidth}}
+function paintTL(auto){vxUpd();overlay();selBarSync();lyMark();$$('#tl .ctl[data-l],#tl .lane').forEach(c=>c.classList.toggle('a',c.dataset.l==S.lid));$$('#tl .clip').forEach(c=>c.classList.toggle('sel',S.csel.has(c.dataset.c)));$$('#tl .aclip').forEach(c=>c.classList.toggle('sel',S.asel.has(c.dataset.ac)));head(auto)}
+$('#tl').addEventListener('click',e=>{if(e.target.closest('[data-tlc]'))return tlSet(1);if(e.target.closest('[data-lyc]'))return lyFold(!LYC);if(e.target.closest('.rz'))return;const el=e.target.closest('[data-i],[data-a]'),row=e.target.closest('[data-l]');
+if(!el){if(row&&row.classList.contains('ctl')&&!e.target.closest('.op,.grip,input,[contenteditable=true]')){const id=row.dataset.l,n=layerClick(S.lsel,S.doc.layers.map(l=>l.id),S.lid,id,e);if(n!=S.lid){S.lid=n;cfKeep();syncWork();render()}paintTL()}return}
+if(el.dataset.a){const l=S.doc.layers.find(l=>l.id==row.dataset.l),a=el.dataset.a;S.lid=l.id;if(a=='more')return openLM(l.id,el.getBoundingClientRect());if(a=='trash')return delLayer(l.id);if(a=='copy')return dupLayer(1);if(a=='dup0')return dupLayer(0);if(a=='llock'&&!l.locked)commitFloat();snap();lySet(l,a);syncWork();return change()}
+go(+el.dataset.i)});
+/* timeline zoom */
+function setCW(v){S.cw=v;const sc=$('#tl');sc.style.setProperty('--cw',v+'px');sc.classList.toggle('tiny',v<6);if(S.doc)tl()}
+/* which point the slider zooms around (Settings > Timeline), remembered in this browser */
+S.zm='frame';try{if(localStorage.getItem('kulo.zoomAround')=='view')S.zm='view'}catch(e){}
+$('#s_za').value=S.zm;$('#s_za').onchange=e=>{S.zm=e.target.value;S.za=null;try{localStorage.setItem('kulo.zoomAround',S.zm)}catch(x){}};
+/* middle of the selected frames, or of the current frame when nothing is selected */
+function focusFrame(){const[a,b]=span(S.csel);return b?(a+b)/2:S.cur+.5}
+/* slider zoom keeps the frame in the middle of the visible timeline in place. The anchor is reused until you scroll,
+   so zooming out against frame 1 and back in returns to the same spot */
+function zoomCenter(v){if(!S.doc)return setCW(v);const sc=$('#tl'),half=(sc.clientWidth-CTLW)/2;if(S.zm=='frame'){const f=focusFrame(),x=Math.max(0,f*v-half);S.sl=x;setCW(v);sc.scrollLeft=x;S.sl=null;return}
+let a=S.za;if(!a||a.id!=S.doc.id||Math.abs(sc.scrollLeft-a.left)>1)a={id:S.doc.id,f:(sc.scrollLeft+half)/S.cw};
+const left=Math.max(0,a.f*v-half);S.sl=left;setCW(v);sc.scrollLeft=left;S.sl=null;a.left=sc.scrollLeft;S.za=a}
+/* fit frames a..b (b exclusive) into the visible part of the timeline */
+function zoomTo(a,b){const sc=$('#tl'),w=sc.clientWidth-CTLW-32;setCW(clamp(Math.floor(w/(b-a)*100)/100,2,96));$('#cw').value=S.cw;sc.scrollLeft=Math.max(0,a*S.cw-12);grow()}
+function span(ids){let a=Infinity,b=0;for(const l of S.doc.layers){let t=0;for(const c of l.clips){if(c.f&&(!ids||ids.has(c.id))){a=Math.min(a,t);b=Math.max(b,t+c.d)}t+=c.d}}return[a,b]}
+function tlZoom(k){if(!S.doc)return;const v=clamp(Math.round(S.cw*k*100)/100,2,96);if(v==S.cw)return;$('#cw').value=v;zoomCenter(v)}
+/* wheel over the frames zooms around the pointer; Shift+wheel (or sideways wheel) scrolls; wheel over the layer column scrolls up/down */
+$('#tl').addEventListener('wheel',e=>{if(!S.doc||e.shiftKey||e.target.closest('.ctl')||(!e.ctrlKey&&Math.abs(e.deltaX)>Math.abs(e.deltaY)))return;e.preventDefault();
+const sc=$('#tl'),px=e.clientX-sc.getBoundingClientRect().left,dy=e.deltaY*(e.deltaMode==1?16:e.deltaMode==2?100:1),v=clamp(Math.round(S.cw*Math.exp(-dy*(e.ctrlKey?.01:.0015))*100)/100,2,96);if(v==S.cw)return;
+const f=(sc.scrollLeft+px-CTLW)/S.cw,left=Math.max(0,f*v+CTLW-px);$('#cw').value=v;S.za=null;S.sl=left;setCW(v);sc.scrollLeft=left;S.sl=null},{passive:false});
+/* two fingers pinch the frames, keeping the frame under their midpoint */
+tlPinch($('#tl'),{lane:e=>S.doc&&e.clientX-$('#tl').getBoundingClientRect().left>=CTLW,get:()=>S.cw,at:x=>{const sc=$('#tl');return(sc.scrollLeft+x-sc.getBoundingClientRect().left-CTLW)/S.cw},
+zoom:(s,f,x)=>{if(!S.doc)return;const sc=$('#tl'),px=x-sc.getBoundingClientRect().left,v=clamp(Math.round(s),2,96),left=Math.max(0,Math.round(f*v+CTLW-px));if(v==S.cw){sc.scrollLeft=left;return}$('#cw').value=v;S.za=null;S.sl=left;setCW(v);sc.scrollLeft=left;S.sl=null}});
+/* middle mouse drag pans the timeline in both directions */
+$('#tl').addEventListener('mousedown',e=>{if(e.button==1)e.preventDefault()});
+$('#tl').addEventListener('pointerdown',e=>{if(e.button!=1||!S.doc)return;e.preventDefault();const sc=$('#tl'),x0=e.clientX,y0=e.clientY,l0=sc.scrollLeft,t0=sc.scrollTop;S.cd=1;sc.style.cursor='grabbing';onDoc(ev=>{sc.scrollLeft=l0-(ev.clientX-x0);sc.scrollTop=t0-(ev.clientY-y0)},()=>{S.cd=0;sc.style.cursor=''})});
+/* drag the edge of the layer column: min fits the icons and a short name, max is half the page */
+let CTLU=290;$('#ws').classList.toggle('lyc',!!LYC);
+function setCtlW(w){if(w!=null)CTLU=clamp(Math.round(w)||290,CTL_MIN,Math.max(CTL_MIN,Math.floor(innerWidth/2)));CTLW=LYC?LYC_W:CTLU;$('#tl').style.setProperty('--ctlw',CTLW+'px');if(S.doc){marks();head()}}
+/* fold the layer column down to its handles, type icons and first letters */
+function lyFold(v){LYC=v?1:0;$('#ws').classList.toggle('lyc',!!LYC);try{localStorage.setItem('kulo.lyfold',LYC)}catch(e){}setCtlW();if(S.doc)tl()}
+$('#tl').addEventListener('pointerdown',e=>{if(e.button||!e.target.closest('.rz'))return;e.preventDefault();const x0=e.clientX,w0=CTLU;S.cd=1;onDoc(ev=>setCtlW(w0+ev.clientX-x0),()=>{S.cd=0;try{localStorage.setItem('kulo.ctlw',CTLU)}catch(x){}})});
+addEventListener('resize',()=>setCtlW(CTLU));
+try{setCtlW(+localStorage.getItem('kulo.ctlw')||290)}catch(e){setCtlW(290)}
+function zoomAll(){const[a,b]=span();zoomTo(Math.min(a,S.doc.start),Math.max(b,S.doc.end+1))}
+/* move the playhead to the first or last frame covered by the selected drawings (or the current one) */
+function goSel(end){const ids=targets();if(!ids.size)return;if(S.play)play();const[a,b]=span(ids);go(end?b-1:a)}
+function zoomSel(){const ids=targets();if(ids.size)zoomTo(...span(ids))}
+/* drag the blue (start) and red (end) markers */
+$('#tl').addEventListener('pointerdown',e=>{const m=e.target.closest('.rg b');if(!m||e.button)return;e.preventDefault();const go=()=>{if(S.play)play();commitFloat();const k=m.parentNode.dataset.m,d=S.doc;let moved=0;S.cd=1;
+onDoc(ev=>{const sc=$('#tl'),r=sc.getBoundingClientRect();if(ev.clientX>r.right-30)sc.scrollLeft+=24;else if(ev.clientX<r.left+CTLW+30)sc.scrollLeft-=24;grow();
+const x=(ev.clientX-$('#tl .cells').getBoundingClientRect().left)/S.cw,v=k=='start'?clamp(Math.round(x),0,d.end):Math.max(d.start,Math.round(x)-1);if(v==d[k])return;if(!moved){moved=1;snap()}d[k]=v;marks();grow()},
+()=>{S.cd=0;if(moved){d.mod=Date.now();save();ui()}})};e.pointerType=='touch'?flagHold(e,m,go):go()});
+$('#tl').addEventListener('scroll',grow);
+/* clip interactions: click selects, drag moves (insert + push), right edge holds */
+/* ---------- Layer multi-select ---------- */
+S.lsel=new Set();
+const lyGroup=l=>layerGroup(S.lsel,S.lid,S.doc.layers,l);
+function lyMark(){if(!S.lsel.has(S.lid))S.lsel.clear();const on=S.lsel.size>1;$$('#tl .ctl[data-l]').forEach(c=>c.classList.toggle('ms',on&&S.lsel.has(c.dataset.l)))}
+/* the boiling preview button shows the state it is in, for each l.boilStop */
+const BOIL_BTN=[['play','Boiling is playing. Click to pause'],['pause','Paused, strokes as drawn. Click to show the boil, paused'],['boilhold','Boil shown, paused. Click to play']];
+/* Visibility, locks, onion skin, mute, boiling preview: the clicked layer's new value goes to every picked layer that has that setting */
+function lySet(l,a){const k=a.startsWith('spk')?'mute':a.startsWith('eye')?'vis':a=='lock'?'lock':a=='llock'?'locked':a=='boil'?'boilStop':'onion',has={mute:isAL,vis:x=>x.type!='audio',lock:x=>x.type=='raster',locked:()=>1,boilStop:x=>x.type=='vector',onion:x=>!isAL(x)}[k],v=k=='boilStop'?(+l[k]||0)%3<2?(+l[k]||0)+1:0:!l[k];
+for(const x of lyGroup(l))if(has(x)){x[k]=v;audioLive(x)}}
+/* opacity / volume: the same value on every picked layer that has it; returns those layers */
+function lyOp(l,k,v){const g=lyGroup(l).filter(x=>k=='vol'?x.type=='audio':x.type!='audio');for(const x of g){x[k]=v;const w=$(`#tl .ctl[data-l="${x.id}"] .op`);if(w&&!$('input',w))opSet(w,v);if(k=='vol')audioLive(x)}return g}
+const laneUnder=y=>{const ls=$$('#tl .lane');let ln=ls[0];for(const x of ls)if(y>=x.getBoundingClientRect().top)ln=x;return ln};
+$('#tl').addEventListener('pointerdown',e=>{if(e.button||!e.target.closest('.lane'))return;if(S.play)play();commitFloat();
+const tg=document.elementFromPoint(e.clientX,e.clientY)||e.target,lane=tg.closest('.lane');if(!lane)return;
+const l=S.doc.layers.find(x=>x.id==lane.dataset.l),ce=tg.closest('.clip');
+if(ceInfo()){if(l===ceInfo().l)return cyDown(e,l,lane,tg);S.lid=l.id;S.csel.clear();return go(Math.max(0,Math.floor((e.clientX-lane.getBoundingClientRect().left)/S.cw)))}
+if(l.locked){if(!(e.ctrlKey||e.metaKey||e.shiftKey)){S.asel.clear();S.csel.clear()}S.lid=l.id;go(Math.max(0,Math.floor((e.clientX-lane.getBoundingClientRect().left)/S.cw)));return}if(isAL(l))return audDown(e,l,lane,tg);if(!(e.ctrlKey||e.metaKey||e.shiftKey))S.asel.clear();
+if(ce&&tg.classList.contains('hnd')){e.preventDefault();return stretch(e,l,ce)}
+const col=Math.max(0,Math.floor((e.clientX-lane.getBoundingClientRect().left)/S.cw)),cl=clipAt(l,col),multi=e.ctrlKey||e.metaKey||e.shiftKey;let can=1;
+if(cl&&cl.f){if(multi){if(S.csel.has(cl.id)){S.csel.delete(cl.id);can=0}else S.csel.add(cl.id)}else if(!S.csel.has(cl.id)){S.csel.clear();S.csel.add(cl.id)}}else if(!multi)S.csel.clear();
+S.lid=l.id;go(col);
+if(cl&&cl.f&&can&&ce){e.preventDefault();drag(e,ce,cl)}});
+/* double-clicking a cycle opens Edit cycle */
+$('#tl').addEventListener('dblclick',e=>{if(S.ptype!='mouse')return;tlDblCycle(e)});
+$('#tl').addEventListener('dblclick',e=>{if(S.ptype=='mouse')tlDblLane(e)});
+function tlDblCycle(e){const c=e.target.closest('.clip.cyc');if(!c||S.ce||e.ctrlKey||e.metaKey||e.shiftKey||e.target.classList.contains('hnd'))return;const l=S.doc.layers.find(l=>l.id==c.closest('.lane').dataset.l);if(l.locked)return;S.lid=l.id;S.csel=new Set([c.dataset.c]);cyEdit()}
+function tlDblLane(e){const lane=e.target.closest('.lane');if(!lane||e.target.closest('.clip,.aclip'))return;const l=S.doc.layers.find(x=>x.id==lane.dataset.l),col=Math.max(0,Math.floor((e.clientX-lane.getBoundingClientRect().left)/S.cw));if(l.locked||S.ce)return;if(isAL(l)){(l.type=='video'?vidPick:audPick)({l,T:Math.max(0,(e.clientX-lane.getBoundingClientRect().left)/S.cw/S.doc.fps)});return}if(fa(l,col))return;
+commitFloat();snap();S.lid=l.id;makeAt(l,col,{id:uid(),img:null,strokes:[]});norm(l);S.cur=col;S.csel=new Set([clipAt(l,col).id]);fixN();syncWork();change()}
+/* rectangle select: drag from an empty cell or below the layers (Shift/Ctrl adds). Fingers keep scrolling */
+/* inside the lanes, or the empty space below them */
+const tlInLanes=e=>{const sc=$('#tl'),r=sc.getBoundingClientRect();return!e.target.closest('.ctl,.cells,.rg')&&e.clientX-r.left<sc.clientWidth&&e.clientY-r.top<sc.clientHeight&&e.clientX-r.left>=CTLW};
+$('#tl').addEventListener('pointerdown',e=>{if(e.button||S.ce||e.pointerType=='touch'||e.target.closest('.clip,.aclip')||!tlInLanes(e))return;tlBox(e)});
+function tlBox(e){const sc=$('#tl'),r=sc.getBoundingClientRect();e.preventDefault();const add=e.ctrlKey||e.metaKey||e.shiftKey,at=ev=>{const b=$('#tlin').getBoundingClientRect();return[Math.max(CTLW,ev.clientX-b.left),ev.clientY-b.top]},a=at(e),base=new Set(add?S.csel:[]),abase=new Set(add?S.asel:[]);let box=null;S.cd=1;
+onDoc(ev=>{if(ev.clientX>r.right-30)sc.scrollLeft+=24;else if(ev.clientX<r.left+CTLW+30)sc.scrollLeft-=24;const q=at(ev);if(!box){if(Math.hypot(q[0]-a[0],q[1]-a[1])<5)return;box=document.createElement('div');box.className='mq';$('#tlin').appendChild(box)}
+const x0=Math.min(a[0],q[0]),x1=Math.max(a[0],q[0]),y0=Math.min(a[1],q[1]),y1=Math.max(a[1],q[1]);box.style.cssText=`left:${x0}px;top:${y0}px;width:${x1-x0}px;height:${y1-y0}px`;
+const sel=new Set(base),asel=new Set(abase);for(const l of S.doc.layers){const row=$(`#tl .row[data-r="${l.id}"]`);if(!row||row.offsetTop>y1||row.offsetTop+row.offsetHeight<y0||l.locked)continue;if(isAL(l)){const k=S.doc.fps*S.cw;for(const c of l.aclips)if(CTLW+c.t*k<x1&&CTLW+(c.t+c.d)*k>x0)asel.add(c.id);continue}let t=0;for(const c of l.clips){if(c.f&&CTLW+t*S.cw<x1&&CTLW+(t+c.d)*S.cw>x0)sel.add(c.id);t+=c.d}}
+S.csel=sel;S.asel=asel;$$('#tl .clip').forEach(c=>c.classList.toggle('sel',sel.has(c.dataset.c)));$$('#tl .aclip').forEach(c=>c.classList.toggle('sel',asel.has(c.dataset.ac)))},
+()=>{S.cd=0;if(!box)return;S.mqd=1;box.remove();if(!S.csel.size&&S.asel.size){const l=S.doc.layers.find(l=>isAL(l)&&l.aclips.some(c=>S.asel.has(c.id)));if(l)S.lid=l.id}focusSel()})}
+/* touch and pen: a double tap makes a frame, opens a cycle or picks a sound / video for an empty sound lane;
+   a tap, then tapping again and holding (or dragging) draws a selection rectangle, over clips too */
+{let tap=null,first=null,two=null;S.ptype='mouse';
+addEventListener('pointerdown',e=>{S.ptype=e.pointerType||'mouse'},true);
+$('#tl').addEventListener('pointerdown',e=>{first=null;if(e.pointerType=='mouse'||e.button||!e.isPrimary||S.ce||TSP.on||!tlInLanes(e)||e.target.closest('.hnd'))return;
+const t=tap;tap=null;if(!t||e.timeStamp-t.t>350||Math.hypot(e.clientX-t.x,e.clientY-t.y)>30){first={id:e.pointerId,x:e.clientX,y:e.clientY,t:e.timeStamp};return}
+e.stopPropagation();if(S.play)play();commitFloat();
+const d=two={id:e.pointerId,x:e.clientX,y:e.clientY,t:e.timeStamp,far:0};tlBox(e)},true);
+addEventListener('pointermove',e=>{for(const d of[first,two])if(d&&d.id==e.pointerId)d.far=Math.max(d.far||0,Math.hypot(e.clientX-d.x,e.clientY-d.y))},true);
+const up=e=>{const ok=e.type=='pointerup',f=first,d=two;
+if(f&&f.id==e.pointerId){first=null;if(ok&&(f.far||0)<10&&e.timeStamp-f.t<300)tap={t:e.timeStamp,x:f.x,y:f.y}}
+if(d&&d.id==e.pointerId){two=null;if(!ok||d.far>=8||e.timeStamp-d.t>=300)return;
+/* after the rectangle code has finished with this release */
+setTimeout(()=>{const t=document.elementFromPoint(d.x,d.y);if(!t)return;const ev={target:t,clientX:d.x,clientY:d.y};t.closest('.clip.cyc')?tlDblCycle(ev):tlDblLane(ev)})}};
+addEventListener('pointerup',up,true);addEventListener('pointercancel',up,true);
+/* holding the second tap must not open the right-click menu */
+$('#tl').addEventListener('contextmenu',e=>{if(two){e.preventDefault();e.stopPropagation()}},true)}
+/* keep the canvas on one of the selected drawings, and decode them all ready for transform */
+function focusSel(){const here=clipAt(L(),S.cur);let first=null;for(const l of [...S.doc.layers].reverse()){let t=0;for(const c of l.clips){if(c.f&&S.csel.has(c.id)){img(c.f.img);if(!first&&(c.f.img||c.f.strokes.length))first={l,t}}t+=c.d}}
+if(first&&!(here&&here.f&&S.csel.has(here.id))){S.lid=first.l.id;S.cur=first.t}commitFloat();syncWork();render();paintTL()}
+/* right-click quick tools: delete, copy, paste, set timing */
+const hideFM=()=>$('#fm').hidden=true;
+/* selection bar: the right-click actions, docked at the bottom centre of the canvas after selecting on the timeline.
+   It sits on top of the #sd stack, so it never covers the onion skin, cycle or note panels below it */
+/* the bar shows for any timeline selection, even a single frame. It is put away by ×, Esc or a press on the canvas until the timeline is used again */
+let SBOFF=1,SBF={c:[],a:[],off:new Set()};
+const selBarHide=()=>{SBOFF=1;$('#selb').hidden=true};
+/* selected ids -> the type of the layer they are on */
+function selKinds(){const c=new Map(),a=new Map();for(const l of S.doc.layers){for(const x of l.clips)if(x.f)c.set(x.id,l.type);for(const x of l.aclips||[])a.set(x.id,l.type)}return{c,a}}
+const SEL_KINDS={raster:'Raster',vector:'Vector',audio:'Audio',video:'Video'};
+function selBarSync(){const b=$('#selb');if(!b)return;if(!S.doc||S.ce||S.play||SBOFF){b.hidden=true;return}
+const K=selKinds(),cur={c:[...S.csel].filter(i=>K.c.has(i)),a:[...S.asel].filter(i=>K.a.has(i))},keep=(o,m)=>o.filter(i=>m.has(i)&&!SBF.off.has(m.get(i))),same=(x,y)=>x.length==y.length&&x.every(i=>y.includes(i));
+/* a selection that is not what the filter left is a new one: the filter starts over */
+if(!same(cur.c,keep(SBF.c,K.c))||!same(cur.a,keep(SBF.a,K.a)))SBF={...cur,off:new Set()};
+const kinds=[...new Set([...SBF.c.map(i=>K.c.get(i)),...SBF.a.map(i=>K.a.get(i))])].filter(Boolean);
+if(!kinds.length){b.hidden=true;return}b.hidden=false;
+const g=selected(),f=g.length,au=S.asel.size;
+$('span',b).textContent=[f&&`${f} frame${f>1?'s':''}`,au&&`${au} clip${au>1?'s':''}`].filter(Boolean).join(' + ')||'Nothing selected';
+const fl=$('.sfl',b);fl.hidden=kinds.length<2;fl.innerHTML=Object.keys(SEL_KINDS).filter(k=>kinds.includes(k)).map(k=>`<button data-k="${k}" class="${SBF.off.has(k)?'':'on'}" aria-pressed="${!SBF.off.has(k)}" title="Keep ${SEL_KINDS[k].toLowerCase()} in the selection">${SEL_KINDS[k]}</button>`).join('');
+$('label',b).hidden=!f;const inp=$('input',b);if(document.activeElement!==inp)inp.value=f&&g.every(x=>x.c.d==g[0].c.d)?g[0].c.d:'';
+$('[data-f=paste]',b).disabled=!hasTLCB();$('[data-f=copy]',b).disabled=$('[data-f=del]',b).disabled=!f&&!au}
+function selFilter(k){SBF.off.has(k)?SBF.off.delete(k):SBF.off.add(k);const K=selKinds();S.csel=new Set(SBF.c.filter(i=>K.c.has(i)&&!SBF.off.has(K.c.get(i))));S.asel=new Set(SBF.a.filter(i=>K.a.has(i)&&!SBF.off.has(K.a.get(i))));paintTL()}
+function selBarShow(){SBOFF=0;selBarSync()}
+function selDel(){if(!S.asel.size)return delSel();if(!selected().length)return audDel();commitFloat();snap();const ids=targets();for(const x of S.doc.layers){x.clips=x.clips.map(c=>ids.has(c.id)?mkClip(null,c.d):c);if(x.aclips&&!x.locked)x.aclips=x.aclips.filter(c=>!S.asel.has(c.id))}S.doc.layers.forEach(norm);S.csel.clear();S.asel.clear();syncWork();change()}
+document.addEventListener('pointerdown',e=>{if(e.target.closest('#selb'))return;if(e.target.closest('#stage'))return selBarHide();if(e.button==1||!e.target.closest('#tlin')||e.target.closest('.ctl,.rg'))return;
+const up=()=>{removeEventListener('pointerup',up);removeEventListener('pointercancel',up);setTimeout(selBarShow)};addEventListener('pointerup',up);addEventListener('pointercancel',up)},true);
+addEventListener('keydown',e=>{if(e.key=='Escape')selBarHide()});
+$('#selb').onclick=e=>{const c=e.target.closest('[data-k]');if(c)return selFilter(c.dataset.k);const b=e.target.closest('[data-f]');if(!b||b.disabled)return;const k=b.dataset.f;if(k=='copy'){tlCopy()}else if(k=='paste'){if(S.play)play();pasteFramesAny()}else if(k=='del')selDel();else if(k=='x')return selBarHide();selBarSync()};
+$('#selb input').onchange=e=>{setTiming(+e.target.value);selBarSync()};$('#selb input').onkeydown=e=>{if(e.key=='Enter')e.target.blur()};
+/* shortcuts shown on the right of each menu item, from Settings > Shortcuts (same look as the movie menu) */
+function fmHints(m){const H={cyc:'cyc',ecyc:'cyedit',bcyc:'cybreak',del:'del',copy:'copy'};for(const b of $$('#fm>button',m)){const o=$('small',b);if(o)o.remove();const f=b.dataset.f,k=f=='paste'?'Ctrl+V':SCK[H[f]]&&SCK[H[f]][0];if(k){const sm=document.createElement('small');sm.textContent=scFmt(k);b.appendChild(sm)}}}
+const selected=()=>S.doc.layers.flatMap((l,a)=>{let t=0;const o=[];for(const c of l.clips){if(c.f&&S.csel.has(c.id))o.push({l,a,c,t});t+=c.d}return o});
+/* The timeline has its own clipboard (frames in S.cb, sounds in AUDCB), separate from the canvas / system clipboard */
+const hasTLCB=()=>!!(S.cb&&S.cb.length||AUDCB.length);
+function tlCopy(){vhideOff();const d=S.doc,fps=d.fps;if(!S.csel.size&&!S.asel.size){const c=clipAt(L(),S.cur);if(c&&c.f)S.csel=new Set([c.id])}
+const g=selected(),al=d.layers.filter(isAL),au=al.flatMap((l,i)=>l.aclips.filter(c=>S.asel.has(c.id)).map(c=>({c,l,i})));if(!g.length&&!au.length)return false;
+/* offsets are measured from one shared start, so frames and sounds copied together stay in step */
+const t0=g.length?Math.floor(Math.min(...g.map(x=>x.t),...au.map(x=>x.c.t*fps)))/fps:Math.min(...au.map(x=>x.c.t));
+const base=g.find(x=>x.l===L())||g[0],f0=Math.round(t0*fps);
+S.cb=g.length?g.map(x=>({cy:x.c.cy&&JSON.parse(JSON.stringify(x.c.cy)),da:x.a-base.a,dt:x.t-f0,d:x.c.d,type:x.l.type,f:JSON.parse(JSON.stringify(x.c.f))})):null;S.cbl=base&&base.l.id;
+const i0=au.length?Math.min(...au.map(x=>x.i)):0;AUDCB=au.map(x=>({src:x.c.src,o:x.c.o,d:x.c.d,px:x.c.px,py:x.c.py,rot:x.c.rot,sc:x.c.sc,sy:x.c.sy,fh:x.c.fh,fv:x.c.fv,dt:x.c.t-t0,di:x.i-i0,ty:x.l.type}));AUDCB.base=au.length?al[i0].id:null;
+paintTL();const n=(k,w)=>k?`${k} ${w}${k>1?'s':''}`:'';toast('Copied '+[n(g.length,'frame'),n(au.filter(x=>x.l.type!='video').length,'sound'),n(au.filter(x=>x.l.type=='video').length,'video')].filter(Boolean).join(' + '));return true}
+/* copied rows keep their spacing relative to the row you paste in; every one needs a layer of the same type */
+const canPaste=(b=L())=>!!S.cb&&S.cb.every(x=>{const l=S.doc.layers[S.doc.layers.indexOf(b)+x.da];return l&&l.type==x.type});
+/* insert at the playhead (or the clicked time); whatever is there gets pushed later */
+function tlPaste(sec,lay){const d=S.doc;if(!d||!hasTLCB())return;vhideOff();cyDone();const fps=d.fps,at=lay||L(),al=d.layers.filter(isAL);
+let fb=null,T=S.cur;if(S.cb&&S.cb.length){fb=isAL(at)?d.layers.find(l=>l.id==S.cbl):at;if(!fb||!canPaste(fb))return note('Select a matching layer to paste these frames');const h=clipAt(fb,T);if(h&&h.f)T=find(fb,T).s}
+const au=AUDCB.filter(x=>d.aud&&d.aud[x.src]);let bi=0;if(au.length){const src=al.findIndex(l=>l.id==AUDCB.base),need=Math.max(...au.map(x=>x.di));if(al.length<=need)return note(need?'Add more audio or video layers first':'Add an audio or video layer first');bi=isAL(at)?al.indexOf(at):src>=0?src:al.length-1;bi=Math.min(bi,al.length-1-need);if(au.some(x=>!al[bi+x.di]||(x.ty&&al[bi+x.di].type!=x.ty)))return note('Select a matching layer to paste these clips')}
+if(!fb&&!au.length)return;if((fb&&fb.locked)||at.locked)return note('Layer is locked');commitFloat();snap();const ids=new Set(),aids=new Set();
+if(fb){const a0=d.layers.indexOf(fb);for(const da of new Set(S.cb.map(x=>x.da))){const row=S.cb.filter(x=>x.da==da),first=Math.min(...row.map(x=>x.dt));
+placeBlock(d.layers[a0+da],T+first,row.map(x=>{const f=JSON.parse(JSON.stringify(x.f));f.id=uid();if(f.img)img(f.img);const c=mkClip(f,x.d);if(x.cy){c.cy=cyCopy(x.cy);c.cy.forEach(y=>img(y.f.img))}ids.add(c.id);return{c,off:x.dt-first}}))}S.cur=T;S.lid=fb.id}
+if(au.length){const en=au.map(x=>{const c={id:uid(),src:x.src,t:0,o:x.o,d:x.d,px:x.px,py:x.py,rot:x.rot,sc:x.sc,sy:x.sy,fh:x.fh,fv:x.fv};aids.add(c.id);return{c,i:bi+x.di,off:x.dt}});audApply(audPlan(al,en,fb?T/fps:sec!=null?aq(sec):S.cur/fps,new Set()),new Set());if(!fb)S.lid=al[bi].id}
+S.csel=ids;S.asel=aids;fixN();syncWork();change()}
+/* which area was used last decides where Ctrl/Cmd+C and V go */
+document.addEventListener('pointerdown',e=>{if(e.target.closest('#tlw,#fm,#am'))S.area='tl';else if(e.target.closest('#stage'))S.area='cv'},true);
+addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||!wsOn())return;const k=e.key.toLowerCase(),t=e.target;if(k!='c'&&k!='v')return;
+if(t.isContentEditable||t.tagName=='TEXTAREA'||(t.tagName=='INPUT'&&!/^(range|checkbox|radio|button)$/.test(t.type)))return;if(!(S.area=='tl'||isAL(L())))return;
+if(k=='c'){if(!tlCopy())return}else{if(!hasTLCB())return;if(S.play)play();tlPaste()}e.preventDefault();e.stopImmediatePropagation()},true);
+function setTiming(v){if(S.ce)return cyTime(v);const g=selected(),n=clamp(Math.round(v)||0,0,999);if(!n||!g.some(x=>x.c.d!=n))return;commitFloat();snap();for(const x of g)setDur(x.l,x.c,n);fixN();syncWork();change()}
+$('#tl').addEventListener('contextmenu',e=>{const lane=e.target.closest('.lane');if(!lane)return;e.preventDefault();if(lane.classList.contains('aud')||lane.classList.contains('lk'))return;if(S.play)play();commitFloat();
+const l=S.doc.layers.find(x=>x.id==lane.dataset.l),col=Math.max(0,Math.floor((e.clientX-lane.getBoundingClientRect().left)/S.cw)),ed=ceInfo(),c=ed?(l===ed.l&&col>=ed.s&&col<ed.s+ed.n?cySub(ed.c,col-ed.s).x:null):clipAt(l,col);
+if(!(c&&c.f))S.csel=new Set();else if(!S.csel.has(c.id)){S.csel=new Set([c.id]);S.asel.clear()}S.lid=l.id;go(col);
+const m=$('#fm'),on=!!(c&&c.f);$('[data-f=del]',m).disabled=!c;$('[data-f=del]',m).textContent=c&&!c.f?'Delete gap':S.csel.size>1?`Delete ${S.csel.size} frames`:'Delete frame';$('[data-f=copy]',m).disabled=!on;$('[data-f=paste]',m).disabled=false;$('#fm_d').disabled=$('[data-f=time]',m).disabled=!on;$('#fm_d').value=on?c.d:'';
+{const q=k=>$(`[data-f=${k}]`,m),cy=!ed&&!!(c&&c.cy);q('cyc').hidden=!!ed||!on||cy;q('ecyc').hidden=!ed&&!cy;q('ecyc').textContent=ed?'Done editing cycle':'Edit cycle';q('bcyc').hidden=!cy;if(cy)q('del').textContent=S.csel.size>1?q('del').textContent:'Delete cycle';if(ed){q('del').disabled=!on;q('del').textContent='Delete frame';q('copy').disabled=q('paste').disabled=true}}
+fmHints(m);m.hidden=false;m.style.left=Math.max(4,Math.min(e.clientX,innerWidth-m.offsetWidth-4))+'px';m.style.top=Math.max(4,e.clientY+m.offsetHeight>innerHeight?e.clientY-m.offsetHeight:e.clientY)+'px'});
+$('#fm').onclick=e=>{const b=e.target.closest('[data-f]');if(!b||b.disabled)return;const k=b.dataset.f;hideFM();if(k=='cyc')cyMake();else if(k=='ecyc'){if(S.ce)cyDone();else cyEdit()}else if(k=='bcyc')cyBreak();else if(k=='del')delSel();else if(k=='copy')tlCopy();else if(k=='paste')pasteFramesAny();else setTiming(+$('#fm_d').value)};
+$('#fm_d').onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();hideFM();setTiming(+e.target.value)}else if(e.key=='Escape')hideFM()};
+$('#fm').oncontextmenu=e=>e.preventDefault();
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#fm'))hideFM()});addEventListener('keydown',e=>{if(e.key=='Escape')hideFM()});addEventListener('resize',hideFM);$('#tl').addEventListener('wheel',hideFM,{passive:true});
+/* drag a frame's right edge. If it is part of a multi selection, every selected frame (on any layer) gets the same
+   number of frames added or removed; the ones after them are pushed along */
+function stretch(e,l,ce){const c=l.clips.find(x=>x.id==ce.dataset.c),x0=e.clientX,d0=c.d;let dd=0;S.cd=1;
+const set=S.csel.has(c.id)&&S.csel.size>1?selected().filter(x=>!x.l.locked):[{l,c}],ls=[...new Set(set.map(x=>x.l))];
+const preview=()=>{for(const ly of ls){const t={clips:ly.clips.map(k=>({id:k.id,d:k.d,f:k.f}))};for(const x of set)if(x.l===ly){const k=t.clips.find(q=>q.id==x.c.id);setDur(t,k,x.c.d+dd)}
+let s=0;for(const k of t.clips){const el=k.f&&$(`#tl .clip[data-c="${k.id}"]`);if(el){el.style.left=`calc(${s} * var(--cw,22px))`;el.style.width=`calc(${k.d} * var(--cw,22px) - 1px)`}s+=k.d}}};
+onDoc(ev=>{const v=Math.max(1,d0+Math.round((ev.clientX-x0)/S.cw))-d0;if(v!=dd){dd=v;preview()}},()=>{S.cd=0;if(dd){snap();for(const x of set)setDur(x.l,x.c,x.c.d+dd);fixN();change()}})}
+function ghosts(list){$$('#tl .dp').forEach(x=>x.remove());const inn=$('#tlin');
+for(const x of list){const ln=$(`#tl .lane[data-l="${x.lid}"]`);if(!ln)continue;const e=document.createElement('div');e.className='dp';e.style.cssText=`left:calc(${CTLW}px + ${x.s} * var(--cw,22px));width:calc(${x.d} * var(--cw,22px) - 1px);top:${ln.parentNode.offsetTop}px;height:${ln.offsetHeight}px`;inn.appendChild(e)}}
+function showDrop(p){const o=[];if(p){if(p.res.size){for(const[a,v]of p.res){let s=0;for(const c of v.clips){if(c.f&&p.put.has(c.id))o.push({lid:S.doc.layers[a].id,s,d:c.d});s+=c.d}}}else for(const x of p.g)o.push({lid:S.doc.layers[x.a].id,s:x.s,d:x.c.d})}ghosts(o)}
+function drag(e,ce,cl){const x0=e.clientX,y0=e.clientY,off=e.clientX-ce.getBoundingClientRect().left;let moved=0,drop=null,dup=e.altKey;S.cd=1;
+onDoc(ev=>{if(!moved){if(Math.abs(ev.clientX-x0)+Math.abs(ev.clientY-y0)<5)return;moved=1}dup=e.altKey||ev.altKey;$$('#tl .clip.sel').forEach(c=>c.style.opacity=dup?'':.4);
+const ln=laneUnder(ev.clientY),k=S.doc.layers.find(x=>x.id==ln.dataset.l),T=Math.round((ev.clientX-off-$('#tl .lane').getBoundingClientRect().left)/S.cw);
+drop={k,T};showDrop(plan(cl.id,S.doc.layers.indexOf(k),T,dup));
+const sc=$('#tl'),r=sc.getBoundingClientRect();if(ev.clientX>r.right-30)sc.scrollLeft+=24;else if(ev.clientX<r.left+CTLW+30)sc.scrollLeft-=24},
+()=>{S.cd=0;showDrop(null);$$('#tl .clip.sel').forEach(c=>c.style.opacity='');if(moved&&drop&&!drop.k.locked){snap();moveClips(cl.id,S.doc.layers.indexOf(drop.k),drop.T,dup)}})}
+$('#tl').addEventListener('pointermove',e=>{if(e.buttons&&!S.drawing&&!S.ld&&!S.od&&!S.cd){const t=document.elementFromPoint(e.clientX,e.clientY);if(t&&t.classList.contains('num'))go(+t.dataset.i)}});
+function startRename(n){if(!n.offsetParent)return;n.contentEditable=true;n.focus();const r=document.createRange();r.selectNodeContents(n);const g=getSelection();g.removeAllRanges();g.addRange(r);n.onblur=()=>{n.contentEditable=false;const l=S.doc.layers.find(l=>l.id==n.closest('[data-l]').dataset.l);if(n.textContent.trim()&&n.textContent!=l.name){snap();l.name=n.textContent.trim();change()}};n.onkeydown=k=>{if(k.key=='Enter'){k.preventDefault();n.blur()}else if(k.key=='Escape'){k.preventDefault();n.textContent=S.doc.layers.find(l=>l.id==n.closest('[data-l]').dataset.l).name;n.blur()}}}
+$('#tl').addEventListener('dblclick',e=>{const n=e.target.closest('.nm');if(n&&!n.closest('.lk'))startRename(n)});
+/* finish a rename before a stroke starts, so the two stay separate undo steps */
+$('#tl').addEventListener('scroll',()=>{$('#lm').hidden=true;pp.hidden=true});
+/* drag an add-layer button into the layer list to create the layer at that spot */
+{const KIND={lr:'raster',lv:'vector',la:'audio',lvid:'video'};let skip=0;
+$('#ws').addEventListener('click',e=>{if(skip&&e.target.closest('#tb [data-a]')){e.stopPropagation();skip=0}},true);
+$('#tb').addEventListener('pointerdown',e=>{skip=0;const b=e.target.closest('[data-a]'),type=b&&KIND[b.dataset.a];if(!type||e.button||!S.doc)return;e.preventDefault();const x0=e.clientX,y0=e.clientY;let moved=0,to=null,cancelled=0;
+const clear=()=>$$('#tl .row[data-r]').forEach(r=>r.classList.remove('dt','db'));
+const mv=ev=>{if(!moved){if(Math.hypot(ev.clientX-x0,ev.clientY-y0)<5)return;moved=skip=1;S.cd=1;if(S.play)play();document.body.style.cursor='grabbing'}
+clear();to=null;const sc=$('#tl'),q=sc.getBoundingClientRect();if(cancelled||ev.clientX<q.left||ev.clientX>q.right||ev.clientY<q.top||ev.clientY>q.bottom)return;
+if(ev.clientY>q.bottom-20)sc.scrollTop+=12;else if(ev.clientY<q.top+20)sc.scrollTop-=12;
+const rows=$$('#tl .row[data-r]');let t=rows.find(r=>ev.clientY<r.getBoundingClientRect().bottom),after=0;if(t){const k=t.getBoundingClientRect();after=ev.clientY>k.top+k.height/2?1:0}else{t=rows[rows.length-1];after=1}
+if(!t)return;t.classList.add(after?'db':'dt');to={id:t.dataset.r,after}};
+const esc=ev=>{if(ev.key=='Escape'){cancelled=1;to=null;clear()}};addEventListener('keydown',esc);
+onDoc(mv,()=>{removeEventListener('keydown',esc);S.cd=0;document.body.style.cursor='';clear();if(!to||cancelled)return;
+/* the list shows the top layer first, so "above a row" is the next index up */
+addLayer(type,S.doc.layers.findIndex(l=>l.id==to.id)+(to.after?0:1))})})}
+/* drag to reorder layers */
+$('#tl').addEventListener('pointerdown',e=>{const g=e.target.closest('.grip');if(!g||e.button)return;e.preventDefault();$('#lm').hidden=true;g.setPointerCapture(e.pointerId);const row=g.closest('.row');const l=S.doc.layers.find(l=>l.id==row.dataset.r),ids=lyGroup(l).map(x=>x.id);S.ld={id:l.id,ids,to:null,after:0};for(const id of ids)$(`#tl .row[data-r="${id}"]`).classList.add('drag')});
+$('#tl').addEventListener('pointermove',e=>{const d=S.ld;if(!d)return;const all=$$('#tl .row[data-r]');all.forEach(r=>r.classList.remove('dt','db'));d.to=null;
+/* a single layer held over its own row stays put; a picked group is placed among the layers that are not in it */
+if(d.ids.length==1&&all.some(r=>r.dataset.r==d.id&&e.clientY>=r.getBoundingClientRect().top&&e.clientY<r.getBoundingClientRect().bottom))return;
+const rows=all.filter(r=>!d.ids.includes(r.dataset.r));if(!rows.length)return;let t=rows.find(r=>e.clientY<r.getBoundingClientRect().bottom),after=0;if(t){const b=t.getBoundingClientRect();after=e.clientY>b.top+b.height/2}else{t=rows[rows.length-1];after=1}
+d.to=t.dataset.r;d.after=after;t.classList.add(after?'db':'dt')});
+const endLD=()=>{const d=S.ld;if(!d)return;S.ld=null;if(!d.to)return tl();cyDone();commitFloat();const a=S.doc.layers,m=a.filter(l=>d.ids.includes(l.id)),rest=a.filter(l=>!m.includes(l)),ti=rest.findIndex(l=>l.id==d.to),at=ti+(d.after?0:1);rest.splice(at,0,...m);if(rest.every((l,i)=>l==a[i]))return tl();snap();S.doc.layers=rest;syncWork();change()};
+$('#tl').addEventListener('pointerup',endLD);$('#tl').addEventListener('pointercancel',endLD);
+/* opacity widget: drag up/down to change, click to type */
+const opSet=(w,v)=>{w.style.setProperty('--f',Math.round(v*100)+'%');const sp=$('span',w);if(sp)sp.textContent=Math.round(v*100)+'%'};
+$('#tl').addEventListener('pointerdown',e=>{const w=e.target.closest('.op');if(!w||e.button||e.target.tagName=='INPUT')return;e.preventDefault();const l=S.doc.layers.find(l=>l.id==w.closest('[data-l]').dataset.l);w.setPointerCapture(e.pointerId);const k=w.dataset.k||'op';S.od={w,l,k,y:e.clientY,o:l[k],m:0}});
+$('#tl').addEventListener('pointermove',e=>{const d=S.od;if(!d)return;const dy=d.y-e.clientY;if(!d.m){if(Math.abs(dy)<4)return;d.m=1;snap()}lyOp(d.l,d.k,clamp(Math.round((d.o+dy/100)*100)/100,0,1));if(d.k!='vol')render()});
+const endOd=()=>{const d=S.od;if(!d)return;S.od=null;if(d.m){S.doc.mod=Date.now();save();ui();return}
+const w=d.w,l=d.l;w.innerHTML=`<input type="number" min="0" max="100" value="${Math.round(l[d.k]*100)}">`;const i=$('input',w);i.focus();i.select();let done=0;
+const fin=ok=>{if(done)return;done=1;const v=parseFloat(i.value);if(ok&&isFinite(v)&&Math.round(clamp(v,0,100))!=Math.round(l[d.k]*100)){snap();lyOp(l,d.k,clamp(Math.round(v),0,100)/100);change()}else tl();render()};
+i.onkeydown=k=>{if(k.key=='Enter')fin(1);else if(k.key=='Escape')fin(0)};i.onblur=()=>fin(1)};
+$('#tl').addEventListener('pointerup',endOd);$('#tl').addEventListener('pointercancel',endOd);
+/* ---------- Workspace toolbars ---------- */
+$('#top').innerHTML=[btn('home','Projects'),btn('save','Save (Ctrl+S)'),'<i></i>',btn('brush','Brush (B)'),btn('eraser','Eraser (E)'),btn('fill','Fill (G)'),btn('pick','Color picker (I)'),btn('select','Select (M)'),btn('xf','Transform (T)'),btn('node','Edit nodes (N)'),btn('zoom','Zoom (Z)'),
+'<button id="sw" title="Color"></button>','<i></i>',btn('undo','Undo (Ctrl+Z)'),btn('redo','Redo (Ctrl+Y)'),'<i></i>',btn('flip','Mirror view'),btn('rot','Rotate view (R)'),btn('zin','Zoom in'),btn('zout','Zoom out'),btn('fit','Fit to screen (Shift+F)'),btn('act','Actual pixels').replace('data-a="act"','data-a="actual"'),btn('fs','Full screen'),btn('set','Settings')].join('');
+$('#tb').innerHTML=[btn('addm','Add layer','grp'),btn('ras','Add raster layer').replace('data-a="ras"','data-a="lr"'),btn('vec','Add vector layer').replace('data-a="vec"','data-a="lv"'),btn('aud','Add audio layer').replace('data-a="aud"','data-a="la"'),btn('vid','Add video layer').replace('data-a="vid"','data-a="lvid"'),'<i></i>',btn('impm','Import','grp'),btn('impa','Import audio'),btn('impv','Import video'),btn('slice','Slice audio at playhead'),'<i></i>',
+btn('fadd','New frame'),btn('copy','Duplicate frame').replace('data-a="copy"','data-a="fdup"'),btn('fdel','Delete frame'),'<i></i>',
+btn('tadd','Insert time'),btn('tdel','Remove time'),'<i></i>',
+btn('onion','Onion skin').replace('data-a="onion"','data-a="onionp"'),'<i></i>',
+btn('first','First frame'),btn('gss','Go to selection start'),btn('play','Play (Enter)'),btn('gse','Go to selection end'),btn('last','Last frame'),btn('loop','Loop','on'),'<input type="number" id="fps" min="1" max="60" title="FPS">','<i></i>',
+btn('zout','Zoom out timeline').replace('data-a="zout"','data-a="tzout"'),'<input type="range" id="cw" min="2" max="96" value="22" title="Timeline zoom">',btn('zin','Zoom in timeline').replace('data-a="zin"','data-a="tzin"'),btn('zall','Zoom all'),btn('zsel','Zoom to selection')].join('');
+
+tbGroups($('#tb'),{addm:[['lr','ras','Raster layer'],['lv','vec','Vector layer'],['la','aud','Audio layer'],['lvid','vid','Video layer']],impm:[['impa','impa','Import audio'],['impv','impv','Import video']]},act);
+/* small screens: the tool options fold away to a single bar */
+let SUBF=0;try{SUBF=+localStorage.getItem('kulo.subfold')||0}catch(e){}
+function subUI(){$('#sub').classList.toggle('fold',!!SUBF);$('#subfold').title=$('#subfold').ariaLabel=SUBF?'Expand tool options':'Collapse tool options'}
+$('#subfold').onclick=()=>{SUBF=SUBF?0:1;try{localStorage.setItem('kulo.subfold',SUBF)}catch(e){}subUI();if(S.doc){renderBP();boilPos()}};subUI();
+$('#cw').oninput=e=>zoomCenter(+e.target.value);$('#fps').onchange=e=>{S.doc.fps=e.target.value=clamp(Math.round(+e.target.value)||12,1,60);tl();S.doc.mod=Date.now();save()};
+$('#sw').onclick=e=>{const c=$('#cp');c.hidden=!c.hidden;c.style.left=Math.min(e.clientX,innerWidth-210)+'px'};
+/* the colour panel closes when you click anywhere outside it (or press Esc) */
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#cp,#sw'))$('#cp').hidden=true});addEventListener('keydown',e=>{if(e.key=='Escape')$('#cp').hidden=true});
+/* brush shape: freehand / line / rectangle / circle (brush tool only). Shift = 1:1 (line: 15 degree steps), Alt = from the centre. The selection rectangle / circle use the same modifiers once the drag has started */
+Object.assign(I,{shf:'M3 17c3-9 5 5 9-2s6-6 9-9',shl:'M4 20L20 4',shr:'<rect x="4" y="5" width="16" height="14" rx="1"/>',shc:'<circle cx="12" cy="12" r="8"/>'});
+{const ok=v=>['free','line','rect','ellipse'].includes(v)?v:'free';let a=null,b=null;try{a=localStorage.getItem('kulo.shape');b=localStorage.getItem('kulo.shapeE')}catch(e){}S.shB=ok(a);S.shE=ok(b);
+/* each tool keeps its own shape: S.shape reads / writes the active tool's */
+Object.defineProperty(S,'shape',{get(){return S.tool=='eraser'?S.shE:S.shB},set(v){const er=S.tool=='eraser';if(er)S.shE=v;else S.shB=v;try{localStorage.setItem(er?'kulo.shapeE':'kulo.shape',v)}catch(e){}}})}
+const SHI={free:'shf',line:'shl',rect:'shr',ellipse:'shc'},SHN={free:'Brush (freehand)',line:'Line',rect:'Rectangle',ellipse:'Circle'};
+$('#g4').insertAdjacentHTML('afterbegin','<span id="gsh"><span style="position:relative"><button data-a="shp" title="Brush shape"></button><div id="shmenu" hidden>'+Object.keys(SHI).map(k=>`<button data-sh="${k}" title="${SHN[k]}">${ic(SHI[k])}</button>`).join('')+'</div></span><i></i></span>');
+const shpUI=()=>{$('#gsh').hidden=S.tool!='brush'&&S.tool!='eraser';$('[data-a=shp]').innerHTML=ic(SHI[S.shape]);$$('#shmenu [data-sh]').forEach(b=>b.classList.toggle('on',b.dataset.sh==S.shape))};
+$('#shmenu').onclick=e=>{const b=e.target.closest('[data-sh]');if(b){S.shape=b.dataset.sh;try{localStorage.setItem('kulo.shape',S.shape)}catch(x){}$('#shmenu').hidden=true;shpUI()}};document.addEventListener('click',e=>{if(!e.target.closest('[data-a=shp]'))$('#shmenu').hidden=true});
+function shpBox(ax,ay,bx,by,sh,al){let dx=bx-ax,dy=by-ay;if(sh){const m=Math.max(Math.abs(dx),Math.abs(dy));dx=dx<0?-m:m;dy=dy<0?-m:m}return al?[ax-dx,ay-dy,ax+dx,ay+dy]:[ax,ay,ax+dx,ay+dy]}
+function shpPts(k,a,b,e){if(k=='line'){let dx=b.x-a.x,dy=b.y-a.y;if(e.shiftKey){const st=Math.PI/12,an=Math.round(Math.atan2(dy,dx)/st)*st,l=Math.hypot(dx,dy);dx=Math.cos(an)*l;dy=Math.sin(an)*l}return[e.altKey?[a.x-dx,a.y-dy]:[a.x,a.y],[a.x+dx,a.y+dy]]}
+const[x0,y0,x1,y1]=shpBox(a.x,a.y,b.x,b.y,e.shiftKey,e.altKey);if(k=='rect')return[[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]];
+const cx=(x0+x1)/2,cy=(y0+y1)/2,rx=Math.abs(x1-x0)/2,ry=Math.abs(y1-y0)/2,n=Math.max(32,Math.ceil(Math.PI*(rx+ry)/2)),o=[];for(let i=0;i<=n;i++){const t=i/n*Math.PI*2;o.push([cx+rx*Math.cos(t),cy+ry*Math.sin(t)])}return o}
+function shapeDraw(e,p){const pts=shpPts(S.shape,S.shp.a,p,e),l=L();if(l.type=='raster'){const c=tmp.getContext('2d');c.clearRect(0,0,tmp.width,tmp.height);S.bs={next:0};for(let i=1;i<pts.length;i++)dabs(c,{x:pts[i-1][0],y:pts[i-1][1],pr:1},{x:pts[i][0],y:pts[i][1],pr:1});comp()}
+else{const stp=S.tool=='brush'?2:Math.max(2,S.size/3),o=[pts[0]];for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/stp));for(let j=1;j<=n;j++)o.push([a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n])}if(S.tool=='brush'){S.st.k=shpNodes(S.shape,S.shp.a,p,e,vW(1));S.st.z=S.shape=='free'||S.shape=='line'?0:1;S.sraw=null}else S.shp.pv=o}S.sp={x:p.x,y:p.y,pr:1};render()}
+function selDrag(s,p,e){const m=S.mkm||(S.mkm={});if(!e.shiftKey)m.sh=0;if(!e.altKey)m.al=0;const[x0,y0,x1,y1]=shpBox(s.ox,s.oy,p.x,p.y,e.shiftKey&&!m.sh,e.altKey&&!m.al);s.x=Math.round(Math.min(x0,x1));s.y=Math.round(Math.min(y0,y1));s.w=Math.round(Math.abs(x1-x0));s.h=Math.round(Math.abs(y1-y0))}
+for(const t of['keydown','keyup'])addEventListener(t,e=>{if(e.key!='Shift'&&e.key!='Alt')return;const m={shiftKey:e.shiftKey,altKey:e.altKey};if(S.drawing&&S.shp&&S.shp.moved){if(e.key=='Alt')e.preventDefault();shapeDraw(m,S.shp.last)}else if(S.mk&&S.sel&&S.sel.m!='lasso'&&S.mkLast){if(e.key=='Alt')e.preventDefault();selDrag(S.sel,S.mkLast,m);render()}});
+$('#g1').innerHTML=[btn('sl','Lasso'),btn('sr','Rectangle'),btn('se','Circle'),'<i></i>','<span style="position:relative">'+btn('sm','Selection mode')+'<div id="smenu" hidden><button data-sx="new" title="New selection">'+ic('smn')+'</button><button data-sx="add" title="Add to selection">'+ic('sma')+'</button><button data-sx="sub" title="Subtract from selection">'+ic('sms')+'</button></div></span>','<i></i>',btn('sa','Select all'),btn('si','Invert selection')].join('');
+$('#smenu').onclick=e=>{const b=e.target.closest('[data-sx]');if(b){S.sx=b.dataset.sx;$('#smenu').hidden=true;ui()}};document.addEventListener('click',e=>{if(!e.target.closest('[data-a=sm]'))$('#smenu').hidden=true});
+$('#g2').innerHTML=[btn('pr','Proportional'),'<span style="position:relative">'+btn('xm','Skew / perspective')+'<div id="xmenu" hidden><button data-xo="n" title="Scale (none)">'+ic('nm')+'</button><button data-xo="s" title="Skew">'+ic('skw')+'</button><button data-xo="p" title="Perspective">'+ic('psp')+'</button></div></span>','<i></i>',btn('fh','Flip horizontal'),btn('fv','Flip vertical'),btn('fr','Relative flip'),'<select id="xi" title="Interpolation"><option value="bilinear">Bilinear</option><option value="bicubic">Bicubic</option><option value="nearest">Nearest</option></select>'].join('');
+for(const g of['#g1','#g2'])$(g).insertAdjacentHTML('beforeend','<label class="saa"><input type="checkbox">Antialiasing</label>');
+$('#g2').insertAdjacentHTML('beforeend','<i class="oed" hidden></i><button class="tx oed" id="oed" hidden>Done</button>');$('#oed').onclick=()=>commitFloat();
+$$('.saa input').forEach(el=>el.onchange=()=>{el.blur();S.saa=el.checked?1:0;try{localStorage.setItem('kulo.selaa',S.saa)}catch(e){}ui();render()});
+$('#xi').onchange=e=>{S.xi=e.target.value;render()};
+$('#xmenu').onclick=e=>{const b=e.target.closest('[data-xo]');if(b){S.xo=b.dataset.xo;$('#xmenu').hidden=true;ui()}};document.addEventListener('click',e=>{if(!e.target.closest('[data-a=xm]'))$('#xmenu').hidden=true});
+function xflip(h){if(!S.xf&&!xfBegin())return;if(S.fr){const q=S.xf.q,[a,b,c,d]=q;S.xf.q=h?[b,a,d,c]:[d,c,b,a];render();return}const k=h?0:1,c=S.xf.q.reduce((a,p)=>a+p[k],0)/4;S.xf.q=S.xf.q.map(p=>{const r=[...p];r[k]=2*c-p[k];return r});render()}
+$('#sub').insertAdjacentHTML('beforeend','<span id="g3" hidden><label title="Gap">Gap<input id="fg" type="number" min="0" max="30" value="0"></label><label title="Expand">Expand<input id="fe" type="number" min="0" max="30" value="0"></label><label title="Tolerance">Tolerance<input id="ft" type="number" min="0" max="100" value="16"></label><select id="fs"><option value="0">Current layer</option><option value="1">All visible layers</option></select><select id="fc"><option value="1">Continuous</option><option value="0">Not continuous</option></select></span><span id="g5" hidden><i></i><label title="Show the vector paths of this frame on the selected layer"><input type="checkbox" id="shp_vp">Show paths</label></span><span id="g6" class="zmo" hidden><label>Zoom<input type="range" id="zms" min="0" max="100" step="any" aria-label="Zoom"><input type="number" id="zmn" min="10" max="1600" step="1" aria-label="Zoom percent">%</label></span>');
+$('#zms').oninput=e=>{if(S.doc)zoomView(zmOf(+e.target.value)/S.z)};$('#zms').onchange=e=>e.target.blur();$('#zmn').onchange=e=>{const v=parseFloat(e.target.value);if(S.doc&&isFinite(v))zoomView(clamp(v/100,.1,16)/S.z);zUI(1)};
+try{S.showPaths=+localStorage.getItem('kulo.showpaths')||0}catch(e){}
+$('#shp_vp').checked=!!S.showPaths;$('#shp_vp').onchange=e=>{S.showPaths=e.target.checked?1:0;try{localStorage.setItem('kulo.showpaths',S.showPaths)}catch(x){}e.target.blur();render()};
+$('#g3').addEventListener('input',()=>{const o=S.fo;o.gap=clamp(+$('#fg').value||0,0,30);o.exp=clamp(+$('#fe').value||0,0,30);o.tol=clamp(+$('#ft').value||0,0,100);o.all=+$('#fs').value;o.cont=+$('#fc').value});
+/* Transform tool quick actions work on the pixels inside the transform box, as currently shaped */
+function xfDrop(){const l=S.doc.layers.find(l=>l.id==S.at.lid),f=l&&fa(l,S.at.cur);S.xf=S.xg=S.sel=null;if(!f)return;f.img=work.toDataURL();img(f.img);change();render()}
+function xfCopy(cut){if(S.xf&&S.xf.on)return;if(!S.xf&&!xfBegin())return;const q=S.xf.q,X=q.map(p=>p[0]),Y=q.map(p=>p[1]),x=Math.floor(Math.min(...X)+1e-6),y=Math.floor(Math.min(...Y)+1e-6),w=Math.ceil(Math.max(...X)-1e-6)-x,h=Math.ceil(Math.max(...Y)-1e-6)-y;
+if(w<1||h<1||w*h>4e7)return toast('Could not copy: the selection is too small or too large');const c=document.createElement('canvas');c.width=w;c.height=h;warp(c.getContext('2d'),S.xf.c,q.map(p=>[p[0]-x,p[1]-y]));S.cbp={c,x,y,w,h};sysCopy(c,'px');if(cut)xfDrop()}
+function pxCopy(cut){vhideOff();if(L().type!='raster')return;if(cut&&L().locked)return note('Layer is locked');if(cut&&cyBlock())return;if(S.tool=='xf')return xfCopy(cut);const W=work.width,H=work.height;let c,x=0,y=0;if(S.fl){c=document.createElement('canvas');c.width=S.fl.c.width;c.height=S.fl.c.height;c.getContext('2d').drawImage(S.fl.c,0,0);x=S.fl.x;y=S.fl.y}else if(S.sel){const s=S.sel;let w=W,h=H;if(!s.inv){x=Math.max(0,Math.floor(s.x));y=Math.max(0,Math.floor(s.y));w=Math.min(W,Math.ceil(s.x+s.w))-x;h=Math.min(H,Math.ceil(s.y+s.h))-y;if(w<1||h<1)return}c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.translate(-x,-y);selClip(g,s);g.drawImage(work,0,0)}else return;
+S.cbp={c,x,y,w:c.width,h:c.height};sysCopy(c,'px');if(cut){if(S.fl){S.fl=null;const f=fa(L(),S.cur);f.img=work.toDataURL();img(f.img);S.sel=null;change()}else{snap();const f=ensure();clearSel();f.img=work.toDataURL();img(f.img);S.sel=null;change()}}}
+function pastePx(ip,b0){const b=b0||S.cbp;if(!b||L().type!='raster'||!L().vis||cyBlock())return;commitFloat();snap();ensure();const x=ip?b.x:Math.round((work.width-b.w)/2),y=ip?b.y:Math.round((work.height-b.h)/2);S.fl={c:b.c,x,y,w:b.w,h:b.h};S.sel={m:'rect',x,y,w:b.w,h:b.h};S.at={lid:S.lid,cur:S.cur};if(S.tool=='xf'){S.xf={c:b.c,q:[[x,y],[x+b.w,y],[x+b.w,y+b.h],[x,y+b.h]]};S.fl=S.sel=null}render()}
+const cm=document.createElement('div');cm.id='cm';cm.hidden=true;cm.innerHTML=[['cut','Cut'],['copy','Copy'],['del','Delete'],['paste','Paste (center)'],['pin','Paste in place'],['xf','Transform'],['all','Select all'],['none','Deselect'],['undo','Undo'],['redo','Redo'],['rrot','Reset canvas rotation']].map(a=>`<button data-q="${a[0]}">${a[1]}</button>`).join('');document.body.appendChild(cm);
+const onVec=()=>L().type=='vector',vecClip=a=>{if(!vecKey(a,{preventDefault(){}}))note('Pick strokes with the Select tool first')};
+const CMA={cut:()=>onVec()?vecClip('cut'):pxCopy(1),copy:()=>onVec()?vecClip('copy'):pxCopy(0),paste:()=>onVec()&&S.vcb?vPaste(0):sysPaste(0),pin:()=>onVec()&&S.vcb?vPaste(1):sysPaste(1),xf:()=>tool('xf'),all:()=>{act('sa');if(S.tool=='xf')xfBegin()},del:()=>{if(S.xf||xfBegin()){if(S.xf.vec)vxfDelete();else xfDrop()}},none:()=>{commitFloat();if(S.sel)snap();S.sel=null;render()},undo,redo,rrot:resetRot};
+stage.addEventListener('contextmenu',e=>{e.preventDefault();if(!S.doc)return;$('[data-q=del]',cm).hidden=S.tool!='xf';$('[data-q=xf]',cm).hidden=S.tool=='xf';cm.hidden=false;cm.style.left=Math.min(e.clientX,innerWidth-cm.offsetWidth-4)+'px';cm.style.top=Math.min(e.clientY,innerHeight-cm.offsetHeight-4)+'px'});
+cm.addEventListener('click',e=>{const b=e.target.closest('[data-q]');cm.hidden=true;if(b){if(/cut|copy|paste|pin|del|xf|all/.test(b.dataset.q))vhideOff();CMA[b.dataset.q]()}});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#cm'))cm.hidden=true});addEventListener('keydown',e=>{if(e.key=='Escape')cm.hidden=true});
+{let t='';for(let a=0;a<360;a+=15){const L=a%90==0?14:a%45==0?10:6;t+=`<line x1="0" y1="${-90+L}" x2="0" y2="-90" transform="rotate(${a})"/>`}
+stage.insertAdjacentHTML('beforeend',`<svg id="pro" viewBox="-100 -100 200 200" style="display:none;position:absolute;left:50%;top:50%;width:200px;height:200px;margin:-100px 0 0 -100px;pointer-events:none;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000)" fill="none" stroke="#fff" stroke-opacity=".95" stroke-width="1.2"><circle r="90" stroke-opacity=".6"/>${t}<path d="M-5 -102h10l-5 8z" fill="#fff" stroke="none"/><g id="pn"><line y1="-90" y2="0" stroke="#4af" stroke-width="2"/><circle r="2.5" fill="#4af" stroke="none"/></g><text id="pt" y="22" text-anchor="middle" fill="#fff" stroke="none" font-size="13" font-family="sans-serif">0°</text></svg>`)}
+function tool(t){const was=S.tool;if(t!='select'&&t!='node'&&!(t=='xf'&&S.doc&&L()&&L().type=='vector'))S.vs=S.vn=null;S.selKeep=null;commitFloat();const k=S.selKeep;S.selKeep=null;S.tool=t;if(t=='select'||t=='xf'||t=='node')vhideOff();if(was=='xf'&&k)S.sel=k;if(t=='xf')xfBegin();ui();render()}
+function act(a){({home:showHome,brush:()=>tool('brush'),eraser:()=>tool('eraser'),fill:()=>tool('fill'),pick:()=>tool('pick'),sr:()=>{S.sm='rect';tool('select')},se:()=>{S.sm='ellipse';tool('select')},sl:()=>{S.sm='lasso';tool('select')},rot:()=>tool('rot'),zoom:()=>tool('zoom'),node:()=>tool('node'),actual:()=>zoomView(1/S.z),fs:fsEnter,save:()=>saveNow(),xf:()=>tool('xf'),pr:()=>{S.xp^=1;ui()},shp:()=>{const m=$('#shmenu');m.hidden=!m.hidden},xm:()=>{const m=$('#xmenu');m.hidden=!m.hidden},sm:()=>{const m=$('#smenu');m.hidden=!m.hidden},fr:()=>{S.fr^=1;ui()},fh:()=>xflip(1),fv:()=>xflip(0),sa:()=>{commitFloat();snap();S.sel={m:'rect',x:0,y:0,w:CW(),h:CH()};render()},si:()=>{commitFloat();if(!S.sel)return act('sa');snap();selInvert();render()},select:()=>tool('select'),undo,redo,flip:()=>{S.flip^=1;view();ui()},onionp:()=>{const o=$('#op');o.hidden=!o.hidden;$('#tb [data-a=onionp]').classList.toggle('on',!o.hidden)},zin:()=>zoomView(1.25),zout:()=>zoomView(1/1.25),fit,first:()=>go(S.doc.start),gss:()=>goSel(0),gse:()=>goSel(1),last:()=>go(S.doc.end),zall:zoomAll,zsel:zoomSel,tzin:()=>tlZoom(1.25),tzout:()=>tlZoom(1/1.25),play,
+fadd:newFrame,fdup:dupSel,fdel:delSel,hup:()=>holdSel(1),hdn:()=>holdSel(-1),tadd:timeAdd,tdel:timeDel,lr:()=>addLayer('raster'),lv:()=>addLayer('vector'),la:()=>addLayer('audio'),lvid:()=>addLayer('video'),impa:()=>audPick(),impv:()=>vidPick(),slice:()=>audSlice(),loop:()=>{S.loop^=1;ui()},set:openSettings})[a]()}
+$('#ws').addEventListener('click',e=>{const b=e.target.closest('#top [data-a],#tb [data-a],#sub [data-a]');if(b)act(b.dataset.a)});
+function ui(){stage.classList.toggle('zt',S.tool=='zoom');$$('#top [data-a],#sub [data-a]').forEach(b=>{const a=b.dataset.a,m={sr:'rect',se:'ellipse',sl:'lasso'}[a];b.classList.toggle('on',m?S.sm==m:a=='pr'?!!S.xp:a=='fr'?!!S.fr:a=='flip'?!!S.flip:a==S.tool)});$('#sub').style.visibility=(S.tool=='select'||S.tool=='xf'||S.tool=='fill'||S.tool=='brush'||S.tool=='eraser'||S.tool=='zoom')?'visible':'hidden';{const p=$('#pro');if(p)p.style.display=S.tool=='rot'?'':'none'}$('#g3').hidden=S.tool!='fill';if(S.doc&&L()){const v=L().type=='vector';$('#ft').parentElement.hidden=v;const o=$('#fs').options;o[0].text=v?'Current vector layer':'Current layer';o[1].text=v?'All visible vector layers':'All visible layers'}$('#g6').hidden=S.tool!='zoom';if(S.tool=='zoom')zUI();$('#g5').hidden=!((S.tool=='brush'||S.tool=='eraser')&&S.doc&&L()&&L().type=='vector');$('#g1').hidden=S.tool!='select';$('#g2').hidden=S.tool!='xf';$$('.saa input').forEach(el=>el.checked=!!S.saa);{const oe=!!(S.xf&&S.xf.on);$$('#g2 .oed').forEach(el=>el.hidden=!oe);$$('#g2 .saa,#xi').forEach(el=>el.hidden=oe)}$('#xi').disabled=!S.saa;$('[data-a=xm]').innerHTML=ic({n:'nm',s:'skw',p:'psp'}[S.xo]);selShow();$$('#smenu [data-sx]').forEach(b=>b.classList.toggle('on',b.dataset.sx==S.sx));$('[data-a=play]').innerHTML=ic(S.play?'pause':'play');$('[data-a=undo]').disabled=!S.hist.length;$('[data-a=redo]').disabled=!S.redo.length;$('[data-a=loop]').classList.toggle('on',!!S.loop);if(S.doc)$('#fps').value=S.doc.fps;setColor(S.color,1);renderBP();try{shpUI()}catch(e){}}
+/* ---------- Drawing + selection + input ---------- */
+const P=e=>{const r=cv.getBoundingClientRect(),d=S.doc,a=-(S.rot||0)*Math.PI/180,dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),ux=dx*Math.cos(a)-dy*Math.sin(a),uy=dx*Math.sin(a)+dy*Math.cos(a);let x=ux/S.z+CW()/2;if(S.flip)x=CW()-x;return{x,y:uy/S.z+CH()/2,pr:e.pointerType=='pen'?Math.max(.15,e.pressure):1}};
+function comp(r){const w=work.getContext('2d'),er=S.tool=='eraser',lk=!!L().lock;w.save();if(r)clipTo(w,r);w.globalCompositeOperation='source-over';w.clearRect(0,0,work.width,work.height);w.drawImage(base,0,0);if(er&&lk){w.restore();return}w.globalAlpha=er?S.op:S.a*effOp();if(er)w.globalCompositeOperation='destination-out';else if(lk)w.globalCompositeOperation='source-atop';w.save();if(S.sc)w.clip(S.sc);w.drawImage(dualed(er?tmp:textured(tmp,drawBr(),r),drawBr(),r),0,0);w.restore();w.globalAlpha=1;w.globalCompositeOperation='source-over';w.restore()}
+/* ---------- Brush engine ---------- */
+/* the raster stroke being drawn with the brush's texture cut out of it */
+const TXC=document.createElement('canvas');
+function textured(src,br,r){if(!br.tex||!br.txd||!texGet(br.tex,br.inv,br.tbr,br.tco))return src;if(TXC.width!=src.width||TXC.height!=src.height){TXC.width=src.width;TXC.height=src.height}const x=TXC.getContext('2d');x.save();if(r)clipTo(x,r);x.clearRect(0,0,TXC.width,TXC.height);x.drawImage(src,0,0);texMask(x,br,0,0,TXC.width,TXC.height);x.restore();return TXC}
+/* the raster stroke's second tip (dual tip) is collected apart and applied to the stroke when it is composed */
+const DTC=document.createElement('canvas'),DMX=document.createElement('canvas');
+function dualed(src,br,r){const m=br.du&&S.bs&&S.bs.dc;if(!m)return src;if(DMX.width!=src.width||DMX.height!=src.height){DMX.width=src.width;DMX.height=src.height}const x=DMX.getContext('2d');x.save();if(r)clipTo(x,r);x.clearRect(0,0,DMX.width,DMX.height);x.drawImage(src,0,0);x.globalCompositeOperation=dualOp(br);x.drawImage(m,0,0);x.restore();return DMX}
+const brCn=(v,a,b,d)=>{v=parseFloat(v);return isFinite(v)?clamp(v,a,b):d};
+const brMM=(b,lo,hi,old)=>{let l,h;if(b[lo]==null&&b[old]!=null){l=100-brCn(b[old],0,100,100);h=100}else{l=brCn(b[lo],0,100,0);h=brCn(b[hi],0,100,100)}return l<=h?[l,h]:[h,l]};
+const brNorm=b=>{const[pn,px]=brMM(b,'pmin','pmax','pa'),[on,ox]=brMM(b,'omin','omax','oa');return{id:typeof b.id=='string'&&b.id?b.id:uid(),name:(String(b.name==null?'':b.name).trim().slice(0,40))||'Brush',sm:brCn(b.sm,0,100,0),ps:!!b.ps,pmin:pn,pmax:px,os:!!b.os,omin:on,omax:ox,mo:brCn(b.mo,1,100,100),sp:brCn(b.sp,1,200,10),sc:brCn(b.sc,0,300,0),ang:brCn(b.ang,-180,180,0),rnd:brCn(b.rnd,5,100,100),sj:brCn(b.sj,0,100,0),aj:brCn(b.aj,0,100,0),tip:isTip(b.tip)?b.tip:'',dtip:isTip(b.dtip)?b.dtip:'',daj:brCn(b.daj,0,100,0),du:!!b.du,dm:b.dm=='cut'?'cut':'keep',ds:brCn(b.ds,5,200,50),dp:brCn(b.dp,5,200,80),dc:brCn(b.dc,0,300,100),hard:brCn(b.hard,0,100,100),aa:b.aa!==false,tex:isTex(b.tex)?b.tex:'',inv:!!b.inv,tbr:brCn(b.tbr,-100,100,0),tco:brCn(b.tco,-100,100,0),txs:brCn(b.txs,10,400,100),txd:brCn(b.txd,0,100,100),t:brCn(b.t,0,1e15,0)}};
+/* imported brush textures, shared by all brushes */
+let TXL=[];
+const txSave=()=>{try{localStorage.setItem('kulo.textures',JSON.stringify(TXL));return true}catch(e){toast('Texture storage is full, so this texture will be gone after a reload',4000);return false}};
+function txPut(name,src,tip){const id=texAdd(src);if(!TXL.some(t=>t.id==id&&!t.tip==!tip)){TXL.push({id,name:noTag(String(name||'Texture')).slice(0,40),src,tip:tip?1:0});txSave()}return id}
+try{const v=JSON.parse(localStorage.getItem('kulo.textures'));if(Array.isArray(v))TXL=v.filter(t=>t&&typeof t.src=='string'&&okData(t.src)&&t.src.startsWith('data:image/')).map(t=>({id:texAdd(t.src),name:noTag(String(t.name)),src:t.src,tip:t.tip?1:0}))}catch(e){}
+/* starter brushes; their fixed ids let a saved project and this browser agree on which is which */
+const BR_DEF=[['basic','Basic',{ps:true,pmin:20,sp:6,aa:false}],['ink','Ink',{sm:30,ps:true,pmin:5,sp:3,rnd:35,ang:45,aa:false}],
+['marker','Marker',{sm:20,sp:4,rnd:35,ang:60,mo:70,tex:'paper',txs:60,txd:20}],
+['pencil','Pencil',{ps:true,pmin:45,os:true,omin:35,omax:95,sp:8,hard:85,rnd:70,sj:15,aj:100,sc:4,tex:'paper',txs:50,tco:20,txd:55}],
+['sketch','Sketch',{sm:10,ps:true,pmin:25,os:true,omin:30,omax:85,sp:6,hard:85,rnd:35,aj:100,sj:35,sc:14}],
+['liner','Liner',{sm:55,sp:3}],
+['soft','Soft round',{ps:true,pmin:60,os:true,omin:25,sp:6,hard:40}],
+['air','Airbrush',{os:true,omin:40,sp:16,hard:0,mo:75}],
+['chalk','Chalk',{ps:true,pmin:60,sp:10,rnd:55,ang:-30,aj:35,sj:15,sc:4,tex:'grain',tco:30,txd:75,du:true,ds:95,dp:18,dc:40}],
+['wash','Wash',{ps:true,pmin:65,os:true,omin:35,omax:80,mo:50,sp:6,hard:65,sj:12,sc:5,tex:'paper',txs:250,txd:35}]]
+.map(([k,name,o])=>({id:'br-'+k,name,...o}));
+let BR=[],BID='',BE=null;
+const brStore=()=>{try{localStorage.setItem('kulo.brushes',JSON.stringify(BR));localStorage.setItem('kulo.brush',BID)}catch(e){}};
+const brSave=()=>{brStore();brWrite()};
+const brGone=()=>{try{const v=JSON.parse(localStorage.getItem('kulo.brdel'));return Array.isArray(v)?v:[]}catch(e){return[]}};
+(()=>{let fresh=true;try{const v=JSON.parse(localStorage.getItem('kulo.brushes'));fresh=!Array.isArray(v)||!v.length;if(Array.isArray(v))BR=v.filter(x=>x&&typeof x=='object').map(brNorm);BID=localStorage.getItem('kulo.brush')||''}catch(e){}if(!BR.length)BR=BR_DEF.map(brNorm);if(!BR.some(b=>b.id==BID))BID=BR[0].id;
+/* once per starter set: add missing starter brushes to a list made before they existed, and replace the starters never saved in the editor (no t) with the current ones */
+try{const v=localStorage.getItem('kulo.defs');if(v!='2'){if(!v)for(const d of BR_DEF)if(!BR.some(b=>b.id==d.id||b.name==d.name))BR.push(brNorm(d));BR=BR.map(b=>{const d=!b.t&&BR_DEF.find(d=>d.id==b.id);return d?brNorm(d):b});brStore();localStorage.setItem('kulo.defs','2')}}catch(e){}
+/* one-time: brushes saved by an earlier version get the new Basic/Ink default */
+try{if(!localStorage.getItem('kulo.braa')){BR.forEach(b=>{if(b.name=='Basic'||b.name=='Ink')b.aa=false});brStore();localStorage.setItem('kulo.braa','1')}}catch(e){}
+/* the repository's brush file */
+brMerge(window.TAKURE_BRUSHES,fresh)})();
+/* ---------- Global brushes: brushes/brushes.js in the app's folder, shared by every project and kept in git ---------- */
+/* merge a brush file into the list: the newer edit of a brush wins, deleted brushes stay deleted. fresh = this browser had no list, so the file's list and order are used */
+function brMerge(d,fresh){if(!d||!Array.isArray(d.brushes))return;const gone=new Set([...brGone(),...(Array.isArray(d.deleted)?d.deleted.filter(x=>typeof x=='string'):[])]);try{localStorage.setItem('kulo.brdel',JSON.stringify([...gone].slice(-500)))}catch(e){}
+const got=d.brushes.slice(0,200).filter(x=>x&&typeof x.id=='string').map(x=>{const t=x.texture;let tex=x.tex;if(t&&typeof t.src=='string'&&okData(t.src)&&t.src.startsWith('data:image/'))tex=txPut(t.name,t.src);return brNorm({...brTips(x),tex})});
+if(fresh&&got.length)BR=got;else for(const b of got){const i=BR.findIndex(v=>v.id==b.id);if(i<0)BR.push(b);else if(b.t>(BR[i].t||0))BR[i]=b}
+const keep=BR.filter(b=>!gone.has(b.id));if(keep.length)BR=keep;if(!BR.some(b=>b.id==BID))BID=BR[0].id;brStore()}
+const brFileText=()=>"/* Kulô's saved brushes, shared by every project. The app rewrites this file once this folder is linked (brush panel > Brush folder); commit it to keep the brushes in GitHub. */\nwindow.TAKURE_BRUSHES="+JSON.stringify({brushes:BR.map(b=>({...brData(b),id:b.id,t:b.t})),deleted:brGone()},null,1)+';\n';
+let BRDIR=null,BRQ=Promise.resolve();
+/* write the list into the linked folder (a change made in the app asks for access again if the browser requires it) */
+function brWrite(){if(!BRDIR)return BRQ;return BRQ=BRQ.then(async()=>{const o={mode:'readwrite'};if(await BRDIR.queryPermission(o)!='granted'&&await BRDIR.requestPermission(o)!='granted')throw 0;const w=await(await BRDIR.getFileHandle('brushes.js',{create:true})).createWritable();await w.write(brFileText());await w.close()}).catch(()=>toast('Brushes are not saved to the brush folder. Click Brush folder to allow access.',4000))}
+const brDirUI=()=>{const b=$('#bdir');if(b){b.textContent=BRDIR?'Brush folder \u2713':'Brush folder';b.title=BRDIR?'Brushes are saved to '+BRDIR.name+'/brushes.js':'Choose the brushes folder of your Kulô repository'}};
+/* pick the repository's brushes folder (or the repository itself); what the file already holds is merged in before it is written. Without folder access the file is downloaded instead */
+async function brLink(){if(!window.showDirectoryPicker){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([brFileText()],{type:'text/javascript'}));a.download='brushes.js';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);return toast('Put the downloaded brushes.js in the brushes folder of your repository',5000)}
+let h;try{h=await showDirectoryPicker({id:'kulo-brushes',mode:'readwrite'})}catch(e){return}
+try{try{await h.getFileHandle('brushes.js')}catch(e){h=await h.getDirectoryHandle('brushes',{create:true})}
+try{const s=await(await(await h.getFileHandle('brushes.js')).getFile()).text(),m=s.match(/window\.TAKURE_BRUSHES=([\s\S]*?);\s*$/);if(m)brMerge(JSON.parse(m[1],safeJSON))}catch(e){}
+BRDIR=h;hput('brushdir',h);brDirUI();await brWrite();ui();toast('Brushes are saved to '+h.name+'/brushes.js')}catch(e){toast("Couldn't use that folder")}}
+const curBr=()=>BR.find(b=>b.id==BID)||BR[0];
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
+/* any image becomes a grayscale tile, at most 512 px on its longest side */
+async function txRead(file){const u=URL.createObjectURL(file);try{const i=new Image();i.src=u;await i.decode();const s=Math.min(1,512/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.naturalWidth*s));c.height=Math.max(1,Math.round(i.naturalHeight*s));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.filter='grayscale(1)';x.drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/png')}finally{URL.revokeObjectURL(u)}}
+/* brush used for painting: while the editor is open, its unsaved settings apply so they can be tried out */
+const drawBr=()=>{if(BE&&S.tool=='brush')return BE.d;const b=curBr(),h=S.hard;return h==b.hard?b:{...b,hard:h}};
+/* hardness, next to size and opacity: the brush follows its own setting until the slider is moved (S.hardB), the eraser has its own unless linked */
+Object.defineProperty(S,'hard',{get(){return S.tool=='eraser'&&!S.lkH?S.hardE:S.hardB??curBr().hard},set(v){if(S.tool=='eraser'&&!S.lkH)S.hardE=v;else S.hardB=v}});
+/* opacity actually used for a stroke: the brush's own max opacity caps the general opacity slider (brush tool only) */
+const effOp=()=>S.tool=='eraser'?S.op:Math.min(S.op,drawBr().mo/100);
+/* pressure pr (0..1): the value runs from min% (no pressure) to max% (full pressure) */
+const brPm=(on,lo,hi,pr)=>on?(lo+(hi-lo)*pr)/100:1;
+/* stamp round dabs from a to b; spacing is % of dab diameter and carries over between segments */
+function dabs(c,a,b){const br=drawBr(),k=S.bs,dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);let t=k.next;
+while(t<=len){const u=len?t/len:0,pr=a.pr+(b.pr-a.pr)*u,d=Math.max(.5,S.size*brPm(br.ps,br.pmin,br.pmax,pr)),A=brPm(br.os,br.omin,br.omax,pr);
+c.globalAlpha=A<1?1-Math.pow(1-A,Math.min(1,br.sp/100)):1;c.fillStyle=S.tool=='eraser'?'#000':S.color;let x=a.x+dx*u,y=a.y+dy*u;const n=brRand(br)?(k.n=(k.n|0)+1):0;if(br.sc){const o=sct(n,k.seed,d*br.sc/100);x+=o[0];y+=o[1]}tipDab(c,x,y,d,br,c.fillStyle,br.hard,n,k.seed);t+=Math.max(.5,d*br.sp/100)}
+c.globalAlpha=1;k.next=t-len;if(br.du){if(!k.dc){DTC.width=tmp.width;DTC.height=tmp.height;k.dc=DTC;k.dn={n:0};k.next2=0}const o=k.dc.getContext('2d');o.fillStyle='#000';let s=k.next2;
+while(s<=len){const u=len?s/len:0,pr=a.pr+(b.pr-a.pr)*u;s+=dualDab(o,a.x+dx*u,a.y+dy*u,Math.max(.5,S.size*brPm(br.ps,br.pmin,br.pmax,pr)),br,k.dn,k.seed)}k.next2=s-len}}
+/* smoothing: the stroke chases the pointer, so higher values lag more; it ends where it is on release */
+/* holding Shift while drawing locks the stroke to a horizontal or vertical line as seen on screen, whatever the view rotation or mirroring */
+function snapShift(e,p){if(!e.shiftKey||(S.tool!='brush'&&S.tool!='eraser')){S.sn=null;return p}S.shu=1;const n=S.sn||(S.sn={x:e.clientX,y:e.clientY,ax:null}),dx=e.clientX-n.x,dy=e.clientY-n.y,q=(x,y)=>P({clientX:x,clientY:y,pointerType:e.pointerType,pressure:e.pressure});
+if(!n.ax){if(Math.hypot(dx,dy)<6)return q(n.x,n.y);n.ax=Math.abs(dx)>=Math.abs(dy)?'h':'v'}return n.ax=='h'?q(e.clientX,n.y):q(n.x,e.clientY)}
+/* Shift + press with a start point: straight free-angle line from it (end of the last click, Shift line or Shift stroke) to the pressed point */
+function shiftLine(a,b){const l=L();if(l.type=='raster')seg(a,b);else if(S.tool=='brush'){const w=vW(a.pr);S.st.k=[vNode(a.x,a.y,w)];S.sraw=[{x:a.x,y:a.y,w}];seg(a,b)}else{const n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/Math.max(2,S.size/2)));for(let i=1;i<=n;i++)seg(a,{x:a.x+(b.x-a.x)*i/n,y:a.y+(b.y-a.y)*i/n,pr:b.pr})}S.sp={...b}}
+function strokeTo(p){const f=1-drawBr().sm/100*.92,a=S.sp,n={x:a.x+(p.x-a.x)*f,y:a.y+(p.y-a.y)*f,pr:a.pr+(p.pr-a.pr)*f};seg(a,n);S.sp=n}
+/* panel */
+const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+let BX=null; /* export view: {sel:Set of brush ids, bundle} */
+function renderBP(){curUpd();const t=S.tool,g=vsPick(),on=!!S.doc&&(t=='brush'||t=='eraser'||!!g);$('#g4').hidden=!on;if(t=='node')$('#sub').style.visibility=g?'visible':'hidden';$('#bop').parentElement.hidden=$('#bhd').parentElement.hidden=!!g;$('#bp').classList.toggle('pick',!!g);$('#lks').hidden=$('#lko').hidden=$('#lkh').hidden=t!='eraser';$('#lkh').classList.toggle('on',!!S.lkH);$('#lks').classList.toggle('on',!!S.lkS);$('#lko').classList.toggle('on',!!S.lkO);$('#bsel').hidden=t!='brush'&&!g;if(!on){$('#bp').hidden=true;BX=null;return}
+const ed=!!BE&&t=='brush',open=!!(t=='brush'&&(S.bo||ed)||g&&S.bo);$('#bp').hidden=!open;if(!open||ed||g)BX=null;$('#bsel').classList.toggle('on',open);const same=f=>g.sts.every(s=>f(s)===f(g.sts[0])),br=g&&same(s=>s.br?s.br.id:'')?g.sts[0].br:null,sz=g?(same(s=>s.s)?g.sts[0].s:''):S.size;$('#bsel').textContent=(g?(br?br.name:same(s=>s.br?s.br.id:'')?'Brush':'Mixed brushes'):curBr().name)+' \u25BE';$('#bszn').placeholder=g?'mixed':'';
+const a=document.activeElement;[['bsz',szSl(sz||g&&g.sts[0].s||S.size)],['bszn',sz],['bhd',S.hard],['bhdn',S.hard],['bop',Math.round(S.op*100)],['bopn',Math.round(S.op*100)]].forEach(([i,v])=>{if($('#'+i)!==a)$('#'+i).value=v});
+if(open){$('#bp').style.top=($('#sub').getBoundingClientRect().bottom+6)+'px';$('#bp_b').hidden=ed||!!BX;$('#bp_e').hidden=!ed;$('#bp_x').hidden=!BX;if(BX)brExpView();else if(ed)brPv();else brList(g?br&&br.id:BID)}noteAt()}
+function brList(cur){$('#bl').innerHTML=BR.map(b=>`<div class="bi${b.id==cur?' sel':''}" data-id="${b.id}"><span class="bg" title="Reorder">${ic('grip')}</span><span class="bn">${esc(b.name)}</span><canvas class="bpr" aria-hidden="true"></canvas><button data-b="edit" title="Edit">${ic('edit')}</button><button data-b="dup" title="Duplicate">${ic('copy')}</button><button data-b="del" title="Delete"${BR.length<2?' disabled':''}>${ic('trash')}</button></div>`).join('');brThumbs()}
+/* a small stroke of each brush in the list, painted by the same code as a real one and cached until the brush changes */
+const BRT=new Map();
+function brThumbs(){const col=getComputedStyle($('#bl')).color,q=Math.min(2,devicePixelRatio||1),W=Math.round(130*q),H=Math.round(26*q);$$('#bl .bi').forEach(row=>{const b=BR.find(v=>v.id==row.dataset.id),cv=$('.bpr',row);if(!b||!cv)return;const d=brNorm(b),key=JSON.stringify({...d,id:0,name:0,t:0,sm:0})+col+q;let t=BRT.get(key);
+if(!t){t=document.createElement('canvas');t.width=W;t.height=H;const m=9*q,y=H/2,a=5*q,k=[vnode(m,y+a,0,m,y+a,W*.25,y-a*.6),vnode(W/2,y,1,W*.37,y-a*1.4,W*.63,y+a*1.4),vnode(W-m,y-a,0,W*.75,y+a*.6,W-m,y-a)];vStamp(t.getContext('2d'),{c:col,o:1,s:(d.tip?18:11)*q,br:d,k},1,W,H);if((!d.tex||texGet(d.tex,d.inv,d.tbr,d.tco))&&[d.tip,d.dtip].every(i=>!i||texGet(i))){if(BRT.size>200)BRT.clear();BRT.set(key,t)}}
+cv.width=W;cv.height=H;cv.getContext('2d').drawImage(t,0,0)})}
+const brRow=(k,lbl,min,max,cb)=>`<div class="f"><label class="cb">${cb?`<input type="checkbox" data-k="${cb}">`:''}${lbl}</label><input type="range" data-k="${k}" min="${min}" max="${max}"><input type="number" data-k="${k}" min="${min}" max="${max}"></div>`;
+const brTipRow=k=>`<div class="f tip"><span>Shape</span><canvas data-tipsw="${k}" width="88" height="88"></canvas><span><button class="tx" data-tip="${k}">From drawing</button><button class="tx" data-tip="x${k}">Reset</button></span></div>`;
+const brDual=(cb,lbl,lo,hi)=>`<div class="f d"><label class="cb"><input type="checkbox" data-k="${cb}">${lbl}</label><div class="dr"><input type="range" data-k="${lo}" min="0" max="100"><input type="range" data-k="${hi}" min="0" max="100"></div><span class="mm"><input type="number" data-k="${lo}" min="0" max="100"><input type="number" data-k="${hi}" min="0" max="100"></span></div>`;
+/* the editor's collapsible groups; which ones are closed is remembered in this browser. A dot marks a group that changes the stroke */
+let BRSEC={rand:1,dual:1,tex:1};try{BRSEC=JSON.parse(localStorage.getItem('kulo.brsec'))||BRSEC}catch(e){}
+const brSec=(id,name,body)=>`<details class="bsec" data-sec="${id}"${BRSEC[id]?'':' open'}><summary>${name}<i hidden></i></summary><div>${body}</div></details>`;
+$('#bp_e').addEventListener('toggle',e=>{const d=e.target;if(!d.dataset||!d.dataset.sec)return;BRSEC[d.dataset.sec]=d.open?0:1;try{localStorage.setItem('kulo.brsec',JSON.stringify(BRSEC))}catch(x){}if(d.open)brBars()},true);
+function brMarks(){const d=BE.d,on={rand:d.sc||d.sj||d.aj,dual:d.du,tex:d.tex};for(const k in on){const i=$(`#bp_e [data-sec=${k}] summary i`);if(i)i.hidden=!on[k]}}
+function brBars(){const d=BE&&BE.d;if(!d)return;$$('#bp_e .dr').forEach(r=>{const[a,b]=$$('input',r),lo=d[a.dataset.k],hi=d[b.dataset.k];r.style.setProperty('--a',lo);r.style.setProperty('--b',hi);r.style.opacity=a.disabled?.35:'';a.style.zIndex=lo>50?2:0});$$('#bp_e input[type=range]').forEach(i=>{if(!i.closest('.dr'))i.style.setProperty('--v',(+i.value-i.min)/(i.max-i.min)*100)})}
+function brFill(){const e=$('#bp_e'),d=BE.d;$$('[data-k]',e).forEach(el=>{const v=d[el.dataset.k];if(el.type=='checkbox')el.checked=!!v;else el.value=v});$$('[data-k=pmin],[data-k=pmax]',e).forEach(el=>el.disabled=!d.ps);$$('[data-k=omin],[data-k=omax]',e).forEach(el=>el.disabled=!d.os);$$('[data-k=dm],[data-k=ds],[data-k=dp],[data-k=dc],[data-tip=dtip]',e).forEach(el=>el.disabled=!d.du);$$('[data-k=daj]',e).forEach(el=>el.disabled=!d.du||!d.dtip);$('[data-hint=daj]',e).hidden=!!d.dtip;$('[data-k=hard]',e).title=d.tip?'A custom shape keeps its own edges':'';$$('[data-k=hard]',e).forEach(el=>el.disabled=!!d.tip);brBars();brLook()}
+/* editor works on a copy: Save writes it back, Discard drops it */
+function brEdit(id){const o=id&&BR.find(b=>b.id==id);S.bo=1;BE={id:o?o.id:null,d:o?{...o}:{name:'New brush',sm:0,ps:true,pmin:0,pmax:100,os:false,omin:0,omax:100,mo:100,sp:10,sc:0,ang:0,rnd:100,sj:0,aj:0,du:false,dm:'keep',tip:'',dtip:'',daj:0,ds:50,dp:80,dc:100,hard:100,aa:true,tex:'',inv:false,tbr:0,tco:0,txs:100,txd:100}};
+S.hardB=null;$('#bp_e').innerHTML=`<div class="bh"><span>${o?'Edit brush':'New brush'}</span></div><canvas id="bpv" aria-label="Brush stroke preview"></canvas><div class="f"><span>Name</span><input type="text" data-k="name" maxlength="40" style="grid-column:2/4"></div>${brSec('stroke','Stroke',brRow('sm','Smoothing',0,100)+brRow('mo','Max opacity',1,100)+brRow('sp','Spacing %',1,200))}${brSec('nib','Nib',brTipRow('tip')+brRow('hard','Hardness %',0,100)+brRow('rnd','Roundness %',5,100)+brRow('ang','Angle °',-180,180)+'<div class="f"><label class="cb" style="grid-column:1/4"><input type="checkbox" data-k="aa">Antialiasing</label></div>')}${brSec('pres','Pen pressure',brDual('ps','Size','pmin','pmax')+brDual('os','Opacity','omin','omax'))}${brSec('rand','Randomness',brRow('sj','Size jitter %',0,100)+brRow('aj','Angle jitter %',0,100)+brRow('sc','Scatter %',0,300))}${brSec('dual','Dual tip','<div class="f"><label class="cb" style="grid-column:1/4"><input type="checkbox" data-k="du">Use a second tip</label></div><div class="f"><label class="cb">Where they overlap</label><select data-k="dm" style="grid-column:2/4"><option value="keep">Keep</option><option value="cut">Cut out</option></select></div>'+brTipRow('dtip')+brRow('daj','Angle jitter %',0,100)+'<p class="hint" data-hint="daj">Angle jitter needs a shape; a round tip looks the same at any angle.</p>'+brRow('ds','Size %',5,200)+brRow('dp','Spacing %',5,200)+brRow('dc','Scatter %',0,300))}${brSec('tex','Texture','<div class="f"><label class="cb">Pattern</label><select data-k="tex"></select><button class="tx" data-t="imp">Import</button></div><div id="btx"><div class="f"><canvas id="bsw" width="44" height="44"></canvas><label class="cb"><input type="checkbox" data-k="inv">Invert</label><button class="tx" data-t="del">Remove</button></div>'+brRow('txs','Scale %',10,400)+brRow('txd','Depth %',0,100)+brRow('tbr','Brightness',-100,100)+brRow('tco','Contrast',-100,100)+'</div>')}<input type="file" id="btf" accept="image/*" hidden><div class="r"><button class="tx" data-e="x">Discard</button><button class="tx" data-e="save">Save</button></div>`;txOpts();brFill();ui()}
+function txOpts(){const s=$('#bp_e select[data-k=tex]');if(s)s.innerHTML=[['','None'],['paper','Paper'],['grain','Grain'],['canvas','Canvas'],...TXL.filter(t=>!t.tip).map(t=>[t.id,t.name])].map(([v,n])=>`<option value="${v}">${esc(n)}</option>`).join('')}
+/* the stroke preview is painted by the same code as a real stroke, at 1:1 pixels: pressure goes from none to full and back */
+function brPv(){const c=$('#bpv');if(!c||!BE||!c.clientWidth)return;const W=c.width=c.clientWidth,H=c.height=c.clientHeight,s=clamp(S.size,BE.d.tip?24:4,40),m=s/2+6,x=c.getContext('2d'),k=[vnode(m,48,0,m,48,W*.2,12),vnode(W/2,36,1,W*.36,14,W*.64,58),vnode(W-m,24,0,W*.8,60,W-m,24)];vStamp(x,{c:getComputedStyle(c).color,o:1,s,br:BE.d,k},1,W,H)}
+/* the swatch shows the texture as it applies: black is what gets cut out of the brush */
+function txSw(){const c=$('#bsw');if(!c||!BE)return;const d=BE.d,x=c.getContext('2d'),t=d.tex&&texGet(d.tex,d.inv,d.tbr,d.tco);$('#btx').hidden=!d.tex;$('#bp_e [data-t=del]').hidden=!TXL.some(v=>v.id==d.tex&&!v.tip);x.fillStyle='#fff';x.fillRect(0,0,44,44);if(!t)return;const p=x.createPattern(t,'repeat'),k=d.txs/100;p.setTransform(new DOMMatrix([k,0,0,k,0,0]));x.fillStyle=p;x.fillRect(0,0,44,44)}
+/* the tip swatches: the shape in black on white, or a round dot */
+function tipSw(){if(!BE)return;for(const c of $$('#bp_e [data-tipsw]')){const k=c.dataset.tipsw,id=BE.d[k],x=c.getContext('2d'),im=id&&tipImg(id,'#000');x.fillStyle='#fff';x.fillRect(0,0,88,88);if(im)tipStamp(x,im,44,44,76,0,1,true);else{x.fillStyle='#000';x.beginPath();x.arc(44,44,30,0,7);x.fill()}const b=$(`#bp_e [data-tip=x${k}]`);b.disabled=!id}}
+const brLook=()=>{if(!BE)return;brMarks();tipSw();txSw();brPv()};
+/* "From drawing": drag a box on the canvas and what is drawn inside it (all visible layers, as seen on screen) becomes the tip */
+let TPK=null;
+function tipPickEnd(msg){if(!TPK)return;TPK.box&&TPK.box.remove();TPK=null;$('#bp').style.visibility='';note(msg||'',msg?2500:1)}
+function tipPick(key){if(!BE||!S.doc)return;if(S.play)play();commitFloat();TPK={key,ed:BE};$('#bp').style.visibility='hidden';note('Drag a box around the shape you want as the tip (Esc cancels)',60000)}
+addEventListener('pointerdown',e=>{if(!TPK)return;if(!stage.contains(e.target)||e.target.closest('#sd')||e.button)return tipPickEnd();e.preventDefault();e.stopImmediatePropagation();
+const x0=e.clientX,y0=e.clientY,box=TPK.box=document.createElement('div');box.className='tpk';document.body.appendChild(box);
+const rect=ev=>[Math.min(x0,ev.clientX),Math.min(y0,ev.clientY),Math.abs(ev.clientX-x0),Math.abs(ev.clientY-y0)],
+mv=ev=>{const[x,y,w,h]=rect(ev);box.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`},
+up=ev=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);removeEventListener('pointercancel',up,true);if(!TPK)return;const r=rect(ev);if(ev.type=='pointercancel'||r[2]<4||r[3]<4)return tipPickEnd();tipTake(r)};
+addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);addEventListener('pointercancel',up,true)},true);
+addEventListener('keydown',e=>{if(TPK&&e.key=='Escape'){e.preventDefault();e.stopImmediatePropagation();tipPickEnd()}},true);
+function tipShot([x,y,w,h]){const all=document.createElement('canvas');all.width=CW();all.height=CH();paint(all.getContext('2d'),S.cur,false);const r=cv.getBoundingClientRect(),k=Math.min(1/S.z,1024/Math.max(w,h)),o=document.createElement('canvas');o.width=Math.max(1,Math.round(w*k));o.height=Math.max(1,Math.round(h*k));
+const g=o.getContext('2d',{willReadFrequently:true});g.scale(k,k);g.translate(r.left+r.width/2-x,r.top+r.height/2-y);g.rotate((S.rot||0)*Math.PI/180);g.scale(S.flip?-S.z:S.z,S.z);g.drawImage(all,-CW()/2,-CH()/2);return o}
+/* ink = what is painted; if the box is solid paint (a white fill, say) then ink = how dark it is. Returns a black-on-white PNG trimmed to the ink, at most 256 px */
+function tipFrom(o){const W=o.width,H=o.height,d=o.getContext('2d').getImageData(0,0,W,H).data;let solid=0;for(let i=3;i<d.length;i+=4)if(d[i]>250)solid++;const dark=solid>W*H*.98,A=new Uint8Array(W*H);let x0=W,y0=H,x1=-1,y1=-1;
+for(let j=0;j<H;j++)for(let i=0;i<W;i++){const p=(j*W+i)*4,a=dark?255-(d[p]*.299+d[p+1]*.587+d[p+2]*.114):d[p+3];A[j*W+i]=a;if(a>12){if(i<x0)x0=i;if(i>x1)x1=i;if(j<y0)y0=j;if(j>y1)y1=j}}
+if(x1<0)return null;const w=x1-x0+1,h=y1-y0+1,a=document.createElement('canvas');a.width=w;a.height=h;const im=new ImageData(w,h);for(let j=0;j<h;j++)for(let i=0;i<w;i++){const p=(j*w+i)*4;im.data[p]=im.data[p+1]=im.data[p+2]=255-A[(j+y0)*W+i+x0];im.data[p+3]=255}a.getContext('2d').putImageData(im,0,0);
+const s=Math.min(1,256/Math.max(w,h)),b=document.createElement('canvas');b.width=Math.max(1,Math.round(w*s))+2;b.height=Math.max(1,Math.round(h*s))+2;const g=b.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,b.width,b.height);g.imageSmoothingQuality='high';g.drawImage(a,1,1,b.width-2,b.height-2);return b.toDataURL()}
+async function tipTake(r){const{key,ed}=TPK,src=tipFrom(tipShot(r));if(!src)return tipPickEnd('Nothing is drawn in that box');tipPickEnd();const id=txPut('Tip',src,1);await texWait(id);if(BE!==ed)return;ed.d[key]=id;
+/* a stamp-like shape smears into a line at the usual tight spacing */
+if(key=='tip'&&ed.d.sp<25){ed.d.sp=40;note('Shape set. Spacing raised to 40% so the shape shows',3000)}brFill()}window.onTex=()=>{brLook();brThumbs()};
+$('#bp_e').addEventListener('click',e=>{const b=e.target.closest('[data-tip]');if(!b||!BE||b.disabled)return;const k=b.dataset.tip;if(k[0]=='x'){BE.d[k.slice(1)]='';brFill()}else tipPick(k)});
+$('#bp_e').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b||!BE)return;if(b.dataset.t=='imp')return $('#btf').click();
+const id=BE.d.tex,n=BR.filter(v=>v.id!=BE.id&&v.tex==id).length;if(n)return toast(`${n} other brush${n>1?'es use':' uses'} this texture`);TXL=TXL.filter(v=>v.id!=id||v.tip);txSave();BE.d.tex='';const o=BE.id&&BR.find(v=>v.id==BE.id);if(o&&o.tex==id){o.tex='';brSave()}txOpts();brFill();ui()});
+$('#bp_e').addEventListener('change',async e=>{const el=e.target;if(el.id!='btf')return;const f=el.files[0],ed=BE;el.value='';if(!f||!ed)return;try{const id=txPut(f.name.replace(/\.[^.]+$/,''),await txRead(f));if(BE!==ed)return;ed.d.tex=id;ed.d.txd=100;txOpts();brFill()}catch(x){toast("Couldn't read that image")}});
+$('#bp_e').addEventListener('input',e=>{const el=e.target,k=el.dataset.k;if(!k||!BE)return;if(el.type=='checkbox'){BE.d[k]=el.checked;return brFill()}if(el.type=='text'){BE.d[k]=el.value;return}if(el.type=='select-one'){BE.d[k]=el.value;return brFill()}if(el.value==='')return;let v=brCn(el.value,+el.min,+el.max,BE.d[k]);const m=k[1]=='m'&&k.length==4?k[0]+(k.slice(1)=='min'?'max':'min'):'';if(k=='pmin'||k=='omin')v=Math.min(v,BE.d[m]);else if(k=='pmax'||k=='omax')v=Math.max(v,BE.d[m]);BE.d[k]=v;$$(`[data-k="${k}"]`,$('#bp_e')).forEach(o=>{if(o!=el||el.type=='range')o.value=v});brBars();brLook()});
+$('#bp_e').addEventListener('change',e=>{const el=e.target;if(BE&&el.dataset.k&&el.type=='number')brFill()});
+$('#bp_e').addEventListener('click',e=>{const b=e.target.closest('[data-e]');if(!b||!BE)return;if(b.dataset.e=='save'){const d=brNorm({...BE.d,t:Date.now()}),i=BR.findIndex(x=>x.id==BE.id);S.hardB=null;if(BE.id&&i>=0)BR[i]=d;else BR.push(d);BID=d.id;brSave()}BE=null;tipPrune();ui()});
+$('#bl').addEventListener('click',e=>{const it=e.target.closest('.bi');if(!it||S.bdrag||e.target.closest('.bg'))return;const id=it.dataset.id,a=e.target.closest('[data-b]');if(!a){if(vsPick()){vApply('b',BR.find(b=>b.id==id));return ui()}BID=id;S.hardB=null;brSave();return ui()}if(a.disabled)return;const k=a.dataset.b;
+if(k=='edit'){BID=id;brSave();brEdit(id)}else if(k=='dup'){const o=BR.find(b=>b.id==id),n=brNorm({...o,id:'',name:o.name+' copy',t:Date.now()});S.hardB=null;BR.splice(BR.indexOf(o)+1,0,n);BID=n.id;brSave();ui()}
+else if(k=='del'){const i=BR.findIndex(b=>b.id==id);BR.splice(i,1);S.hardB=null;try{localStorage.setItem('kulo.brdel',JSON.stringify([...brGone(),id].slice(-500)))}catch(e){}if(BID==id)BID=BR[Math.min(i,BR.length-1)].id;brSave();ui()}});
+$('#bnew').onclick=()=>brEdit(null);
+$('#bdir').onclick=brLink;brDirUI();hio(s=>s.get('brushdir')).then(h=>{if(h){BRDIR=h;brDirUI()}});
+/* drag a row by its handle to reorder; the order is saved */
+$('#bl').addEventListener('pointerdown',e=>{const g=e.target.closest('.bg');if(!g||e.button)return;e.preventDefault();const row=g.closest('.bi'),id=row.dataset.id,y0=e.clientY;let on=0,to=null,after=0;
+const clr=()=>$$('#bl .bi').forEach(x=>x.classList.remove('dt','db'));
+onDoc(ev=>{if(!on){if(Math.abs(ev.clientY-y0)<4)return;on=1;row.classList.add('drag')}
+const pn=$('#bp'),r=pn.getBoundingClientRect();if(ev.clientY<r.top+24)pn.scrollTop-=12;else if(ev.clientY>r.bottom-24)pn.scrollTop+=12;
+clr();const rows=$$('#bl .bi');to=rows.find(x=>ev.clientY<x.getBoundingClientRect().bottom)||rows[rows.length-1];const q=to.getBoundingClientRect();after=ev.clientY>q.top+q.height/2?1:0;if(to!=row)to.classList.add(after?'db':'dt')},
+()=>{clr();row.classList.remove('drag');if(!on)return;S.bdrag=1;setTimeout(()=>S.bdrag=0);if(!to||to.dataset.id==id)return;
+const i=BR.findIndex(b=>b.id==id);if(i<0)return;const[m]=BR.splice(i,1),j=BR.findIndex(b=>b.id==to.dataset.id);BR.splice(j<0?i:j+after,0,m);brSave();ui()})});
+/* ---------- Brush export / import ---------- */
+/* .tkbrush holds one brush, .tkbundle holds several; both are JSON */
+/* the tip images travel with the brush (tipSrc / dtipSrc), like its texture */
+const brData=b=>{const{id,...d}=brNorm(b),t=TXL.find(v=>v.id==d.tex&&!v.tip);if(t)d.texture={name:t.name,src:t.src};for(const k of['tip','dtip']){const v=d[k]&&TXL.find(e=>e.id==d[k]);if(v)d[k+'Src']=v.src}return d};
+function brTips(x){const o={...x};for(const k of['tip','dtip']){const s=x[k+'Src'];if(typeof s=='string'&&s.length<2e6&&okData(s)&&s.startsWith('data:image/'))o[k]=txPut('Tip',s,1)}return o}
+/* forget tip images no saved brush uses any more (strokes drawn with them keep their own copy in the project) */
+function tipPrune(){const used=new Set(BR.flatMap(b=>[b.tip,b.dtip]));const n=TXL.length;TXL=TXL.filter(t=>!t.tip||used.has(t.id));if(TXL.length!=n)txSave()}
+function brFileOut(name,data){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+async function brExport(list,bundle){if(bundle)return brFileOut('Kulô brushes.tkbundle',{type:'kulo.brush-bundle',v:1,brushes:list.map(brData)});
+const used=new Set();for(const b of list){const base=safe(b.name);let n=base;for(let i=2;used.has(n.toLowerCase());i++)n=`${base} (${i})`;used.add(n.toLowerCase());brFileOut(n+'.tkbrush',{type:'kulo.brush',v:1,brush:brData(b)});await new Promise(r=>setTimeout(r,250))}}
+function brExpView(){$('#bp_x').innerHTML=`<div class="bh"><span>Export brushes</span><button class="tx" data-x="all">${BX.sel.size==BR.length?'Select none':'Select all'}</button></div><div>${BR.map(b=>`<label class="bxi"><input type="checkbox" data-id="${b.id}"${BX.sel.has(b.id)?' checked':''}>${esc(b.name)}</label>`).join('')}</div><label class="bxi"><input type="checkbox" data-bundle${BX.bundle?' checked':''}>Bundle into a single file</label><div class="r"><button class="tx" data-x="cancel">Cancel</button><button class="tx" data-x="go"${BX.sel.size?'':' disabled'}>Export${BX.sel.size?` (${BX.sel.size})`:''}</button></div>`}
+$('#bexp').onclick=()=>{BX={sel:new Set([curBr().id]),bundle:false};ui()};
+$('#bp_x').addEventListener('change',e=>{const el=e.target;if(!BX)return;el.blur();if('bundle' in el.dataset)BX.bundle=el.checked;else el.checked?BX.sel.add(el.dataset.id):BX.sel.delete(el.dataset.id);brExpView()});
+$('#bp_x').addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b||!BX||b.disabled)return;e.stopPropagation();const k=b.dataset.x;
+if(k=='all'){BX.sel=new Set(BX.sel.size==BR.length?[]:BR.map(x=>x.id));return brExpView()}
+if(k=='go')brExport(BR.filter(x=>BX.sel.has(x.id)),BX.bundle);BX=null;ui()});
+/* imported brushes are always added; a taken name gets a number, nothing is overwritten */
+async function brImport(files){const add=[];let bad=0;
+for(const f of files){try{const d=JSON.parse(await f.text()),l=d&&d.type=='kulo.brush'?[d.brush]:d&&d.type=='kulo.brush-bundle'?d.brushes:null,ok=Array.isArray(l)?l.filter(x=>x&&typeof x=='object'&&!Array.isArray(x)):[];if(!ok.length)throw 0;add.push(...ok)}catch(e){bad++}}
+for(const x of add){const tx=x.texture;if(tx&&typeof tx.src=='string'&&tx.src.length<2e6&&okData(tx.src)&&tx.src.startsWith('data:image/'))x.tex=txPut(tx.name,tx.src);const n=brNorm({...brTips(x),id:''}),base=n.name;for(let i=2;BR.some(b=>b.name==n.name);i++){const t=` (${i})`;n.name=base.slice(0,40-t.length)+t}BR.push(n);BID=n.id}
+if(add.length){brSave();ui()}toast((add.length?`Imported ${add.length} brush${add.length>1?'es':''}`:'No brushes imported')+(bad?`, ${bad} file${bad>1?'s':''} not readable`:''))}
+$('#bimp').onclick=()=>$('#bfile').click();
+$('#bfile').onchange=e=>{const f=[...e.target.files];e.target.value='';if(f.length)brImport(f)};
+$('#bsel').onclick=()=>{S.bo=!S.bo;ui()};document.addEventListener('pointerdown',e=>{if(S.bo&&!BE&&!e.target.closest('#bp,#bsel')){S.bo=0;ui()}});
+$('#lks').innerHTML=$('#lko').innerHTML=$('#lkh').innerHTML=ic('link');$('#lkh').onclick=()=>{S.lkH^=1;renderBP()};
+$('#bhd').oninput=e=>{S.hard=+e.target.value;$('#bhdn').value=e.target.value};$('#bhdn').oninput=e=>{const v=parseFloat(e.target.value);if(isFinite(v)){S.hard=clamp(v,0,100);$('#bhd').value=S.hard}};$('#bhdn').onchange=e=>{e.target.value=S.hard};
+$('#lks').onclick=()=>{S.lkS^=1;renderBP()};$('#lko').onclick=()=>{S.lkO^=1;renderBP()};
+/* size 1..5000: the slider is logarithmic (0..1000) so small and huge sizes both stay easy to set */
+function szSl(v){return Math.round(Math.log(Math.max(1,v))/Math.log(5000)*1000)}function slSz(t){return clamp(Math.round(Math.pow(5000,t/1000)),1,5000)}
+$('#bsz').oninput=e=>{const v=slSz(+e.target.value);if(vsPick())vApply('w',v);else S.size=v;$('#bszn').value=v};
+$('#bszn').oninput=e=>{let v=parseFloat(e.target.value);if(isFinite(v)){v=clamp(v,1,5000);if(vsPick())vApply('w',v);else S.size=v;$('#bsz').value=szSl(v)}};$('#bszn').onchange=e=>{const g=vsPick();e.target.value=g?(g.sts.every(s=>s.s===g.sts[0].s)?g.sts[0].s:''):S.size};
+$('#bop').oninput=e=>{S.op=+e.target.value/100;$('#bopn').value=e.target.value;boilUI()};
+$('#bopn').oninput=e=>{const v=parseFloat(e.target.value);if(isFinite(v)){S.op=clamp(v,1,100)/100;$('#bop').value=Math.round(S.op*100);boilUI()}};$('#bopn').onchange=e=>{e.target.value=Math.round(S.op*100)};
+/* vector brush: nodes keep the raw pen pressure and the stroke keeps a copy of its brush settings (br); raw points are kept in S.sraw and fitted to Bezier curves when the pen lifts */
+const vW=pr=>pr==null?1:pr,vBr=b=>{const{id,...d}=brNorm(b);return{id:b.id||'',...d}},vTol=()=>Math.min(6,Math.max(.4,1.2/S.z))*(1+drawBr().sm/50),vNode=(x,y,w)=>[x,y,w,x,y,x,y];
+function shpNodes(k,a,b,e,w){if(k=='line'){const p=shpPts('line',a,b,e);return p.map(q=>vNode(q[0],q[1],w))}const[x0,y0,x1,y1]=shpBox(a.x,a.y,b.x,b.y,e.shiftKey,e.altKey);if(k=='rect')return[[x0,y0],[x1,y0],[x1,y1],[x0,y1]].map(q=>vNode(q[0],q[1],w));
+const cx=(x0+x1)/2,cy=(y0+y1)/2,rx=Math.abs(x1-x0)/2,ry=Math.abs(y1-y0)/2,kx=rx*.5523,ky=ry*.5523;return[[cx+rx,cy,cx+rx,cy-ky,cx+rx,cy+ky],[cx,cy+ry,cx+kx,cy+ry,cx-kx,cy+ry],[cx-rx,cy,cx-rx,cy+ky,cx-rx,cy-ky],[cx,cy-ry,cx-kx,cy-ry,cx+kx,cy-ry]].map(q=>[q[0],q[1],w,q[2],q[3],q[4],q[5]])}
+function seg(a,b){const l=L(),f=fa(l,S.cur),F=S.fast;
+if(F){const p=S.size*((drawBr().tip?.71:.5)+(+drawBr().sc||0)/100)+3,r=F.r||(F.r=[1e9,1e9,-1e9,-1e9]);r[0]=Math.min(r[0],a.x-p,b.x-p);r[1]=Math.min(r[1],a.y-p,b.y-p);r[2]=Math.max(r[2],a.x+p,b.x+p);r[3]=Math.max(r[3],a.y+p,b.y+p)}if(l.type=='raster'){const c=tmp.getContext('2d');dabs(c,a,b);S.cmp=1}
+else if(S.tool=='brush'){const w=vW(b.pr);S.sraw.push({x:b.x,y:b.y,w});S.st.k.push(vNode(b.x,b.y,w))}else vecErase(f,[[a.x,a.y],[b.x,b.y]],S.size/2);render()}
+function dil(m,w,h,r){if(r<1)return m;const a=new Uint8Array(w*h),o=new Uint8Array(w*h);for(let y=0;y<h;y++){const b=y*w;let c=0;for(let x=0;x<w;x++){if(m[b+x])c=r+1;if(c>0){a[b+x]=1;c--}}c=0;for(let x=w-1;x>=0;x--){if(m[b+x])c=r+1;if(c>0){a[b+x]=1;c--}}}
+for(let x=0;x<w;x++){let c=0;for(let y=0;y<h;y++){const k=y*w+x;if(a[k])c=r+1;if(c>0){o[k]=1;c--}}c=0;for(let y=h-1;y>=0;y--){const k=y*w+x;if(a[k])c=r+1;if(c>0){o[k]=1;c--}}}return o}
+function flood(x,y){const W=work.width,H=work.height,c=work.getContext('2d'),im=c.getImageData(0,0,W,H),d=im.data,o=S.fo;x|=0;y|=0;if(x<0||y<0||x>=W||y>=H)return;let sd=d;if(o.all){const t=tmp.getContext('2d',{willReadFrequently:true});tmp.width=W;tmp.height=H;paint(t,S.cur,0,'p');sd=t.getImageData(0,0,W,H).data}
+const i0=(y*W+x)*4,t0=[sd[i0],sd[i0+1],sd[i0+2],sd[i0+3]],[r,g,b]=rgb(S.color),al=Math.round(S.a*255),th=o.tol*4,N=W*H;
+if(!o.all&&!o.exp&&t0[0]==r&&t0[1]==g&&t0[2]==b&&t0[3]==al)return;
+let mt=new Uint8Array(N);for(let k=0;k<N;k++){const i=k*4;mt[k]=Math.abs(sd[i]-t0[0])+Math.abs(sd[i+1]-t0[1])+Math.abs(sd[i+2]-t0[2])+Math.abs(sd[i+3]-t0[3])<=th?1:0}
+let reg=mt;if(o.cont){const bar=new Uint8Array(N);for(let k=0;k<N;k++)bar[k]=mt[k]?0:1;const ok=dil(bar,W,H,o.gap);let A=new Uint8Array(N);for(let k=0;k<N;k++)A[k]=mt[k]&&!ok[k]?1:0;const sk=y*W+x;if(!A[sk])A=mt;
+reg=new Uint8Array(N);const q=[sk];while(q.length){const k=q.pop();if(reg[k]||!A[k])continue;reg[k]=1;const px=k%W;if(px>0)q.push(k-1);if(px<W-1)q.push(k+1);if(k>=W)q.push(k-W);if(k<N-W)q.push(k+W)}
+if(o.gap){const gr=dil(reg,W,H,o.gap);for(let k=0;k<N;k++)if(gr[k]&&mt[k])reg[k]=1}}
+if(o.exp)reg=dil(reg,W,H,o.exp);
+const lk=!!L().lock;for(let k=0;k<N;k++)if(reg[k]){const i=k*4;if(lk){if(d[i+3]){d[i]=r;d[i+1]=g;d[i+2]=b}}else{d[i]=r;d[i+1]=g;d[i+2]=b;d[i+3]=al}}c.putImageData(im,0,0)}
+/* a lasso dragged out and back encloses nothing: every point lies on one line */
+const flatLasso=p=>{const a=p[0];let b=a,m=0;for(const q of p){const d=Math.hypot(q[0]-a[0],q[1]-a[1]);if(d>m){m=d;b=q}}return !m||p.every(q=>Math.abs((b[0]-a[0])*(q[1]-a[1])-(b[1]-a[1])*(q[0]-a[0]))/m<1.5)};
+const selRule=s=>s.inv?'evenodd':'nonzero',selPath=(c,s)=>{if(s.inv)c.rect(s.bx||0,s.by||0,CW(),CH());if(s.m=='lasso'){s.pts.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));c.closePath()}else if(s.m=='ellipse'){c.moveTo(s.x+s.w,s.y+s.h/2);c.ellipse(s.x+s.w/2,s.y+s.h/2,Math.max(s.w/2,.1),Math.max(s.h/2,.1),0,0,7)}else c.rect(s.x,s.y,s.w,s.h)};
+const inSel=p=>{const s=S.sel;if(s.m=='mask')return maskHas(s,p.x,p.y);cx.beginPath();selPath(cx,s);return cx.isPointInPath(p.x,p.y,selRule(s))};
+/* a selection made with add / subtract, fitted to its content or carried through Transform is a pixel mask: s={m:'mask',c,x,y,w,h}, c is the mask (alpha) cropped to its bounds */
+function maskData(s){return s._d||(s._d=s.c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,s.w,s.h).data)}
+function maskHas(s,x,y){const i=Math.floor(x-s.x),j=Math.floor(y-s.y);return i>=0&&j>=0&&i<s.w&&j<s.h&&maskData(s)[(j*s.w+i)*4+3]>0}
+function maskPath(s){if(s._p)return s._p;const d=maskData(s),w=s.w,h=s.h,p=new Path2D(),on=(i,j)=>i>=0&&j>=0&&i<w&&j<h&&d[(j*w+i)*4+3]>0;
+for(let j=0;j<=h;j++){let a=-1;for(let i=0;i<=w;i++){const e=i<w&&on(i,j-1)!=on(i,j);if(e){if(a<0)a=i}else if(a>=0){p.moveTo(a,j);p.lineTo(i,j);a=-1}}}
+for(let i=0;i<=w;i++){let a=-1;for(let j=0;j<=h;j++){const e=j<h&&on(i-1,j)!=on(i,j);if(e){if(a<0)a=j}else if(a>=0){p.moveTo(i,a);p.lineTo(i,j);a=-1}}}
+return s._p=p}
+/* the selection as a clip path (whole pixels), used to confine brush, eraser and fill to it */
+function selRuns(s){const m=s.m=='mask'?s:maskSel(maskOf(s)),P=new Path2D();if(!m)return P;const d=maskData(m),w=m.w,h=m.h;for(let j=0;j<h;j++)for(let i=0,i0=-1;i<=w;i++){const on=i<w&&d[(j*w+i)*4+3]>0;if(on){if(i0<0)i0=i}else if(i0>=0){P.rect(m.x+i0,j+m.y,i-i0,1);i0=-1}}return P}
+function floodSel(x,y){if(!S.sel){flood(x,y);return}const W=work.width,H=work.height,w=work.getContext('2d'),a=document.createElement('canvas'),b=document.createElement('canvas');a.width=b.width=W;a.height=b.height=H;a.getContext('2d').drawImage(work,0,0);flood(x,y);b.getContext('2d').drawImage(work,0,0);w.clearRect(0,0,W,H);w.drawImage(a,0,0);w.save();w.clip(selRuns(S.sel));w.clearRect(0,0,W,H);w.drawImage(b,0,0);w.restore()}
+/* marching ants: the outline's dashes crawl, as in Photoshop */
+function antLoop(t){if((S.sel||S.selBase||(S.xf&&S.xf.m))&&S.doc&&!S.play&&t-(S.an0||0)>45){S.an0=t;S.ao=(t/45)%8;overlay()}requestAnimationFrame(antLoop)}requestAnimationFrame(antLoop);
+function selStroke(o,s){if(s.m=='mask'){o.save();o.translate(s.x,s.y);o.stroke(maskPath(s));o.restore()}else{o.beginPath();selPath(o,s);o.stroke()}}
+function selFill(o,s){if(s.m=='mask'){o.imageSmoothingEnabled=false;o.drawImage(s.c,s.x,s.y)}else{o.beginPath();selPath(o,s);o.fillStyle='#000';o.fill(selRule(s))}}
+function maskOf(s){const c=document.createElement('canvas');c.width=CW();c.height=CH();if(s)selFill(c.getContext('2d'),s);return c}
+function maskSel(c){const W=c.width,H=c.height,im=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H),d=im.data;let x0=W,y0=H,x1=-1,y1=-1;
+for(let j=0;j<H;j++)for(let i=0;i<W;i++){const k=(j*W+i)*4+3;if(d[k]>=128){d[k]=255;if(i<x0)x0=i;if(i>x1)x1=i;if(j<y0)y0=j;if(j>y1)y1=j}else d[k]=0}
+if(x1<0)return null;const w=x1-x0+1,h=y1-y0+1,o=document.createElement('canvas');o.width=w;o.height=h;o.getContext('2d').putImageData(im,-x0,-y0,x0,y0,w,h);return{m:'mask',c:o,x:x0,y:y0,w,h}}
+function selCombine(base,shape,mode){const c=maskOf(base),g=c.getContext('2d');g.globalCompositeOperation=mode=='sub'?'destination-out':'source-over';selFill(g,shape);return maskSel(c)}
+function selInvert(){const s=S.sel;if(s.m!='mask'){s.inv=!s.inv;return}const c=document.createElement('canvas');c.width=CW();c.height=CH();const g=c.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,c.width,c.height);g.globalCompositeOperation='destination-out';g.drawImage(s.c,s.x,s.y);S.sel=maskSel(c)}
+/* the selection as a mask the size of the lifted piece r={x,y,w,h}; Transform carries it along and hands back the warped mask */
+function selBox(s,r){const c=document.createElement('canvas');c.width=r.w;c.height=r.h;const g=c.getContext('2d');g.translate(-r.x,-r.y);selClip(g,s);g.fillStyle='#000';g.fillRect(r.x,r.y,r.w,r.h);return c}
+/* outline of the selection as currently transformed, no dimming; only the area the transform covers is warped, and the result is cached per transform state */
+function xfOut(){const x=S.xf;if(!x||!x.m)return null;const k=x.q.join();if(x._k==k)return x._o;const q=x.q,X=q.map(p=>p[0]),Y=q.map(p=>p[1]),x0=Math.max(0,Math.floor(Math.min(...X))),y0=Math.max(0,Math.floor(Math.min(...Y))),x1=Math.min(CW(),Math.ceil(Math.max(...X))),y1=Math.min(CH(),Math.ceil(Math.max(...Y)));let r=null;if(x1>x0&&y1>y0){const c=document.createElement('canvas');c.width=x1-x0;c.height=y1-y0;warp(c.getContext('2d'),x.m,q.map(p=>[p[0]-x0,p[1]-y0]));r=maskSel(c);if(r){r.x+=x0;r.y+=y0}}x._k=k;x._o=r;return r}
+function xfSel(xf){if(!xf||!xf.m)return null;const c=document.createElement('canvas');c.width=CW();c.height=CH();warp(c.getContext('2d'),xf.m,xf.q);return maskSel(c)}
+/* moving a selection trims it to the pixels it holds: transparent parts are dropped from the selection */
+function fitContent(r){const W=r.c.width,H=r.c.height,d=r.c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data;let x0=W,y0=H,x1=-1,y1=-1;
+for(let j=0;j<H;j++)for(let i=0;i<W;i++)if(d[(j*W+i)*4+3]){if(i<x0)x0=i;if(i>x1)x1=i;if(j<y0)y0=j;if(j>y1)y1=j}
+if(x1<0)return null;const w=x1-x0+1,h=y1-y0+1,c=document.createElement('canvas'),m=document.createElement('canvas');c.width=m.width=w;c.height=m.height=h;c.getContext('2d').drawImage(r.c,-x0,-y0);
+const mi=new ImageData(w,h),md=mi.data;for(let j=0;j<h;j++)for(let i=0;i<w;i++)if(d[((j+y0)*W+i+x0)*4+3])md[(j*w+i)*4+3]=255;m.getContext('2d').putImageData(mi,0,0);
+const x=r.x+x0,y=r.y+y0;return{fl:{c,x,y,w,h},sel:{m:'mask',c:m,x,y,w,h}}}
+/* ---------- Fill bucket on vector layers ----------
+The lines of the reference layers are painted to a hidden picture, the area is found there as on a raster layer, and its outline becomes a filled path without a line, under the lines */
+function vBucket(p){const l=L();if(l.locked)return note('Layer is locked');if(!l.vis)return note('Layer is hidden');const W=CW(),H=CH(),N=W*H,o=S.fo,x=p.x|0,y=p.y|0;if(x<0||y<0||x>=W||y>=H)return;
+const mk=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;return c.getContext('2d',{willReadFrequently:true})},refs=[];for(const m of o.all?S.doc.layers.filter(m=>m.type=='vector'&&m.vis):[l]){const f=fa(m,S.cur);if(f&&f.strokes)refs.push(...f.strokes.filter(s=>!s.ns&&s.k&&s.k.length))}
+/* solid lines as drawn: no boil, fill, opacity or texture */
+const lc=mk();still(()=>vec(lc,refs.map(s=>({...s,fc:'',o:1,br:s.br&&{...s.br,tex:'',du:false,os:false,mo:100}}))));const px=lc.getImageData(0,0,W,H).data,wall=new Uint8Array(N),open=new Uint8Array(N);for(let k=0;k<N;k++){wall[k]=px[k*4+3]>96?1:0;open[k]=1-wall[k]}
+const sk=y*W+x;if(wall[sk])return note('Click inside an area, not on a line');
+let reg=open;if(o.cont){const ok=dil(wall,W,H,o.gap);let A=new Uint8Array(N);for(let k=0;k<N;k++)A[k]=open[k]&&!ok[k]?1:0;if(!A[sk])A=open;reg=new Uint8Array(N);const q=[sk];while(q.length){const k=q.pop();if(reg[k]||!A[k])continue;reg[k]=1;const i=k%W;if(i>0)q.push(k-1);if(i<W-1)q.push(k+1);if(k>=W)q.push(k-W);if(k<N-W)q.push(k+W)}
+if(o.gap){const gr=dil(reg,W,H,o.gap);for(let k=0;k<N;k++)if(gr[k]&&open[k])reg[k]=1}}
+/* one pixel under the lines, so no light seam shows, then the Expand setting */
+{const gr=dil(reg,W,H,1),n=new Uint8Array(N);for(let k=0;k<N;k++)n[k]=reg[k]||gr[k]&&wall[k]?1:0;reg=o.exp?dil(n,W,H,o.exp):n}
+const k=vOutline(reg,W,H);if(!k.length)return;const near=dil(reg,W,H,2);
+/* it boils like the line around it */
+let boil=null;for(let i=refs.length-1;i>=0&&!boil;i--){const s=refs[i];if(s.boil&&s.boil.on&&vFlat(s,4).some(q=>{const d=q.r+2;return[[d,0],[-d,0],[0,d],[0,-d]].some(([a,b])=>{const i=Math.floor(q.x+a),j=Math.floor(q.y+b);return i>=0&&j>=0&&i<W&&j<H&&near[j*W+i]})}))boil={...s.boil}}
+snap();const f=ensure(),fill={c:S.color,o:S.a,s:S.size,br:vBr(drawBr()),k,z:1,fc:S.color,ns:1,fb:1};if(boil)fill.boil=boil;
+/* earlier bucket fills that the new one covers are replaced */
+f.strokes=f.strokes.filter(s=>{if(!(s.fb&&s.ns))return true;const c=mk();still(()=>vFill(c,s));const d=c.getImageData(0,0,W,H).data;let all=0,out=0;for(let k=0;k<N;k++)if(d[k*4+3]>128){all++;if(!near[k])out++}return out>all*.02});
+let at=0;while(f.strokes[at]&&f.strokes[at].fb&&f.strokes[at].ns)at++;f.strokes.splice(at,0,fill);recent();change()}
+/* the outline of a pixel mask as closed contours of path nodes (outer edges and holes) */
+function vOutline(m,W,H){const V=W+1,E=new Uint8Array(V*(H+1)),on=(x,y)=>x>=0&&y>=0&&x<W&&y<H&&m[y*W+x];
+/* bit d at a corner: an edge leaves it east, south, west or north, with the area on its right */
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){if(!m[y*W+x])continue;if(!on(x,y-1))E[y*V+x]|=1;if(!on(x+1,y))E[y*V+x+1]|=2;if(!on(x,y+1))E[(y+1)*V+x+1]|=4;if(!on(x-1,y))E[(y+1)*V+x]|=8}
+const DX=[1,0,-1,0],DY=[0,1,0,-1],out=[];
+for(let s=0;s<E.length;s++)while(E[s]){let d=0;while(!(E[s]>>d&1))d++;let v=s;const P=[];while(E[v]>>d&1){E[v]&=~(1<<d);const x=v%V,y=(v/V)|0;P.push([x+DX[d]/2,y+DY[d]/2]);v+=DX[d]+DY[d]*V;const t=[(d+1)&3,d,(d+3)&3].find(t=>E[v]>>t&1);if(t==null)break;d=t}
+let a=0;for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length];a+=p[0]*q[1]-q[0]*p[1]}if(Math.abs(a)<12)continue;
+let Q=P;for(let n=0;n<3;n++)Q=Q.map((p,i)=>{const a=Q[(i+Q.length-1)%Q.length],b=Q[(i+1)%Q.length];return[(a[0]+2*p[0]+b[0])/4,(a[1]+2*p[1]+b[1])/4]});
+const nd=vFit([...Q,Q[0]].map(p=>({x:p[0],y:p[1],w:1})),1);if(nd.length>2){const z=nd.pop();nd[0][3]=z[3];nd[0][4]=z[4]}if(out.length)nd[0][7]=1;out.push(...nd)}return out}
+/* ---------- Convert to raster ----------
+Every vector drawing becomes a picture. A boiling drawing is split only where the boil changes (slow boils hold longer), and frames that show the same picture become one held frame. Frames of different drawings are never merged, so each drawing stays its own frame */
+async function toRaster(id){const l0=S.doc.layers.find(l=>l.id==id);if(!l0||S.play)return;const ls=lyGroup(l0).filter(l=>l.type=='vector'&&!l.locked);if(!ls.length)return note('Layer is locked');cyDone();commitFloat();
+await Promise.all(ls.flatMap(l=>framesOf(l).flatMap(f=>f.strokes.flatMap(s=>s.br?[s.br.tex,s.br.tip,s.br.dtip]:[]))).filter(Boolean).map(texWait));
+snap();const W=CW(),H=CH(),fps=S.doc.fps||12,cv=document.createElement('canvas');cv.width=W;cv.height=H;const c2=cv.getContext('2d'),seen=new Map(),boils=f=>f.strokes.some(s=>boilOf(s));
+/* the picture of a drawing at frame t */
+const shot=(f,t)=>{if(!f.strokes.length)return null;const at=BOILAT;BOILAT=t/fps;try{const key=f.id+'|'+boilSig(f.strokes);let u=seen.get(key);if(u===undefined){c2.clearRect(0,0,W,H);c2.globalAlpha=1;vec(c2,f.strokes);seen.set(key,u=cv.toDataURL())}return u}finally{BOILAT=at}};
+const ras=(f,t)=>{const r={id:uid(),img:shot(f,t),strokes:[]};if(f.oq)r.oq=f.oq;return r};
+for(const l of ls){const out=[];let t=0;const add=(f,d,cid,mg)=>{const p=out[out.length-1];if(mg&&p&&p.f&&!p.cy&&p.f.img===f.img&&JSON.stringify(p.f.oq)===JSON.stringify(f.oq))p.d+=d;else out.push({id:cid||uid(),d,f})};
+for(const c of l.clips){if(c.cy&&!c.cy.some(x=>boils(x.f)))out.push({...c,cy:c.cy.map(x=>({...x,f:ras(x.f,t)}))});else if(c.cy||c.f&&boils(c.f)){for(let u=0;u<c.d;u++){const f=c.cy?cySub(c,u).x.f:c.f;add(ras(f,t+u),1,u?null:c.id,u)}}else if(c.f)add(ras(c.f,t),c.d,c.id);else out.push(c);t+=c.d}
+l.clips=out;l.type='raster';delete l.boilStop;for(const x of framesOf(l))if(x.img)img(x.img)}
+S.vs=S.vn=null;S.csel=new Set();syncWork();change();note(ls.length>1?`${ls.length} layers converted to raster`:'Converted to raster')}
+/* brush / eraser size shown on the cursor (Settings > Tools) */
+/* ---------- Vector selection and node editing ----------
+Select tool on a vector layer: click a stroke or drag a marquee (lasso / rectangle / ellipse, New / Add / Subtract as on raster) to pick whole strokes; move, scale and rotate them with the handles; Delete, Ctrl+X / C / V, the color panel recolors them, [ and ] change their size.
+Node tool (N): anchors and handles of the picked strokes; drag an anchor or a handle, double-click an anchor to make it smooth / corner, double-click a stroke to add a node, Delete removes the picked nodes.
+S.vs = {fid, idx:[stroke indexes in the frame]} (cleared on undo / redo and when a drawing tool is picked); S.vn = Set of 'strokeIndex:node'; S.vm = marquee being dragged; S.vcb = copied strokes. */
+const VSEL=()=>S.tool=='select'||S.tool=='node',vcopy=a=>JSON.parse(JSON.stringify(a)),vQ=b=>[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]];
+function vsGet(){const v=S.vs,l=S.doc&&L();if(!v||!l||l.type!='vector')return null;const f=fa(l,S.cur);if(!f||f.id!=v.fid)return null;const idx=v.idx.filter(i=>f.strokes[i]);return idx.length?{f,idx,sts:idx.map(i=>f.strokes[i])}:null}
+function vBoxT(sts){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const st of sts)if(st.k&&st.k.length)for(const p of vFlat(st,3)){const r=st.ns?0:p.r;x0=Math.min(x0,p.x-r);x1=Math.max(x1,p.x+r);y0=Math.min(y0,p.y-r);y1=Math.max(y1,p.y+r)}return x0>x1?null:[x0,y0,x1,y1]}
+function vHit(f,p,tol){for(let i=f.strokes.length-1;i>=0;i--){const st=f.strokes[i];if(!st.k||!st.k.length)continue;const fl=vFlat(st,2);if(st.fc&&vInside(fl,p.x,p.y))return i;if(fl.length==1){if(Math.hypot(fl[0].x-p.x,fl[0].y-p.y)<=fl[0].r+tol)return i;continue}
+for(let j=1;j<fl.length;j++){const a=fl[j-1],b=fl[j];if(b.j)continue;const dx=b.x-a.x,dy=b.y-a.y,l2=dx*dx+dy*dy;let t=l2?((p.x-a.x)*dx+(p.y-a.y)*dy)/l2:0;t=t<0?0:t>1?1:t;if(Math.hypot(p.x-a.x-dx*t,p.y-a.y-dy*t)<=a.r+(b.r-a.r)*t+tol)return i}}return-1}
+function vpath(o,st){const k=st.k;for(const[a,e]of vSubs(k)){o.moveTo(k[a][0],k[a][1]);for(let i=a+1;i<e;i++)o.bezierCurveTo(k[i-1][5],k[i-1][6],k[i][3],k[i][4],k[i][0],k[i][1]);if(st.z&&e-a>1){const p=k[e-1],q=k[a];o.bezierCurveTo(p[5],p[6],q[3],q[4],q[0],q[1]);o.closePath()}}}
+/* is a point inside a filled path? even-odd over all its contours, each closed */
+function vInside(fl,x,y){let c=0,a=0;for(let i=1;i<=fl.length;i++)if(i==fl.length||fl[i].j){for(let m=a,n=i-1;m<i;n=m++){const p=fl[m],q=fl[n];if((p.y>y)!=(q.y>y)&&x<(q.x-p.x)*(y-p.y)/(q.y-p.y)+p.x)c=!c}a=i}return!!c}
+const inPoly=(x,y,P)=>{let c=0;for(let i=0,j=P.length-1;i<P.length;j=i++)if((P[i][1]>y)!=(P[j][1]>y)&&x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0])c=!c;return c};
+function vPoly(m){if(m.sh=='lasso')return m.pts;const x0=Math.min(m.a[0],m.b[0]),x1=Math.max(m.a[0],m.b[0]),y0=Math.min(m.a[1],m.b[1]),y1=Math.max(m.a[1],m.b[1]);if(m.sh=='rect')return[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];const cx=(x0+x1)/2,cy=(y0+y1)/2,rx=(x1-x0)/2,ry=(y1-y0)/2;return Array.from({length:48},(_,i)=>[cx+rx*Math.cos(i/48*2*Math.PI),cy+ry*Math.sin(i/48*2*Math.PI)])}
+const vTouch=(f,P)=>{const o=[];f.strokes.forEach((st,i)=>{if(!st.k||!st.k.length)return;const fl=vFlat(st,3);if(fl.some(p=>inPoly(p.x,p.y,P))||st.fc&&vInside(fl,P[0][0],P[0][1]))o.push(i)});return o};
+const vMode=e=>e.altKey?'sub':e.shiftKey?'add':(S.sx||'new');
+function vMix(cur,hit,md){return md=='add'?[...new Set([...cur,...hit])]:md=='sub'?cur.filter(i=>!hit.includes(i)):hit}
+/* ---------- drag previews ----------
+While something is moved or transformed only that thing changes, so the rest is painted once and reused.
+S.vd (vector): {f, live:[strokes being changed], org:[the same strokes as they were], q0, q: the box before and now}.
+A move or rotation just places a bitmap of the strokes; scaling and node edits repaint only those strokes. */
+const DU=document.createElement('canvas'),DO=document.createElement('canvas'),DM=document.createElement('canvas');
+function vdStart(f,sts,q0){const live=sts.filter(s=>f.strokes.includes(s));S.vd={f,live,org:live.map(s=>({...s})),q0,q:null}}
+function vdEnd(){S.vd=null;render()}
+/* the affine matrix that takes box q0 onto q, if that is a move or a rotation; otherwise null */
+function rigid(q0,q){const ax=q0[1][0]-q0[0][0],ay=q0[1][1]-q0[0][1],bx=q[1][0]-q[0][0],by=q[1][1]-q[0][1],l=ax*ax+ay*ay;if(!l)return null;const c=(ax*bx+ay*by)/l,s=(ax*by-ay*bx)/l;if(Math.abs(c*c+s*s-1)>1e-4)return null;
+const m=[c,s,-s,c,q[0][0]-c*q0[0][0]+s*q0[0][1],q[0][1]-s*q0[0][0]-c*q0[0][1]];return q0.every((p,i)=>Math.abs(m[0]*p[0]+m[2]*p[1]+m[4]-q[i][0])<.05&&Math.abs(m[1]*p[0]+m[3]*p[1]+m[5]-q[i][1])<.05)?m:null}
+function vdPaint(){const D=S.vd;if(!D||S.play)return false;const l=L();if(!l||l.type!='vector'||fa(l,S.cur)!==D.f)return false;const W=CW(),H=CH();
+if(!D.built){D.built=1;for(const k of[DU,DO]){k.width=W;k.height=H}const set=new Set(D.live),at=D.f.strokes.findIndex(s=>set.has(s)),first=at<0?D.f.strokes.length:at;let c=DU.getContext('2d');
+for(const m of S.doc.layers){if(m===l){if(m.vis){onionOf(c,m,S.cur,true);c.globalAlpha=m.op;held(m,()=>vec(c,D.f.strokes.slice(0,first)));c.globalAlpha=1;c=DO.getContext('2d');c.globalAlpha=m.op;held(m,()=>vec(c,D.f.strokes.slice(first).filter(s=>!set.has(s))));c.globalAlpha=1}else c=DO.getContext('2d');continue}if(m.vis){onionOf(c,m,S.cur,true);layerOf(c,m,S.cur,true)}}}
+cx.clearRect(0,0,W,H);cx.drawImage(DU,0,0);if(l.vis){cx.save();cx.globalAlpha=l.op;const a=D.q&&rigid(D.q0,D.q);
+if(a&&D.bm===undefined){const b=D.org.map(vBox),x=Math.floor(Math.min(...b.map(v=>v[0])))-2,y=Math.floor(Math.min(...b.map(v=>v[1])))-2,w=Math.ceil(Math.max(...b.map(v=>v[2])))+2-x,h=Math.ceil(Math.max(...b.map(v=>v[3])))+2-y;D.bm=null;if(w>0&&h>0&&w<=W*2&&h<=H*2){DM.width=w;DM.height=h;const c=DM.getContext('2d');c.translate(-x,-y);held(l,()=>vec(c,D.org));D.bm={x,y}}}
+if(a&&D.bm){cx.transform(...a);cx.drawImage(DM,D.bm.x,D.bm.y)}else held(l,()=>vec(cx,D.live));cx.restore()}
+cx.drawImage(DO,0,0);return true}
+/* a raster selection being moved or transformed floats at its layer's place in the stack, with the layer's opacity: paint the layers up to its own once, and the layers above it once */
+const RU=document.createElement('canvas'),RA=document.createElement('canvas');
+function rdPaint(){const d=(S.mv&&S.fl)||(S.xg&&S.xf&&!S.xf.on&&!S.xf.vec);if(!d||S.play||S.drawing){S.rd=null;return false}const l=L(),lv=liveDraw(1);if(!lv){S.rd=null;return false}const i=S.doc.layers.indexOf(l),key=[S.lid,S.cur,CW(),CH()].join();
+if(S.rd!==key){S.rd=key;for(const[c,rg]of[[RU,[0,i+1]],[RA,[i+1,1e9]]]){c.width=CW();c.height=CH();paint(c.getContext('2d'),S.cur,1,0,rg)}}cx.clearRect(0,0,CW(),CH());cx.drawImage(RU,0,0);cx.globalAlpha=l.op;lv(cx);cx.globalAlpha=1;cx.drawImage(RA,0,0);return true}
+/* ---------- Transform tool on vector layers ----------
+The picked strokes (or every stroke of the drawing, or of all selected vector frames) are mapped by their nodes, so they stay vector; line thickness is kept */
+function quadMap(q0,q){const[x0,y0]=q0[0],w=(q0[2][0]-x0)||1,h=(q0[2][1]-y0)||1,[a0,b0]=q[0],[a1,b1]=q[1],[a2,b2]=q[2],[a3,b3]=q[3],dx1=a1-a2,dx2=a3-a2,dx3=a0-a1+a2-a3,dy1=b1-b2,dy2=b3-b2,dy3=b0-b1+b2-b3;let g=0,k=0;
+if(Math.abs(dx3)>1e-6||Math.abs(dy3)>1e-6){const den=dx1*dy2-dx2*dy1;if(den){g=(dx3*dy2-dx2*dy3)/den;k=(dx1*dy3-dx3*dy1)/den}}
+const a=a1-a0+g*a1,b=a3-a0+k*a3,d=b1-b0+g*b1,e=b3-b0+k*b3;return(x,y)=>{const u=(x-x0)/w,v=(y-y0)/h,z=g*u+k*v+1||1e-6;return[(a*u+b*v+a0)/z,(d*u+e*v+b0)/z]}}
+function vxfBegin(){const l=L(),f=fa(l,S.cur);if(!f||l.locked||!l.vis||cyBlock())return false;commitFloat();const g=vsGet();let sts=g?g.sts:f.strokes;
+const cur=clipAt(l,S.cur);if(!g&&cur&&S.csel.has(cur.id))sts=[...new Set(S.doc.layers.filter(m=>m.type=='vector'&&m.vis&&!m.locked).flatMap(m=>m.clips.filter(c=>S.csel.has(c.id)&&c.f).flatMap(c=>c.f.strokes)).concat(f.strokes))];
+sts=sts.filter(s=>s.k&&s.k.length);const b=sts.length&&vBoxT(sts);if(!b)return false;const q0=vQ(b);snap();
+S.xf={vec:{f,ini:sts.map(st=>({st,k:st.k})),ent:S.hist[S.hist.length-1]},q0,q:q0.map(p=>[...p]),m:null};render();return true}
+/* Alt-drag with the Transform tool: leave a copy of what is in the box as it is now */
+function xfLeave(q0){const x=S.xf;if(x.vec){vxfApply();const sts=x.vec.ini.map(t=>t.st);vLeaveCopies(sts);x.vec.dup=1;vdStart(x.vec.f,sts,q0)}
+else{warp(work.getContext('2d'),x.c,x.q);for(const m of x.multi||[])warp(m.rest.getContext('2d'),m.c,x.q);S.rd=null}}
+function vxfApply(){const x=S.xf,key=x.q.join();if(x._v===key)return;x._v=key;const same=key==x.q0.join(),fx=!same&&quadMap(x.q0,x.q);for(const t of x.vec.ini)t.st.k=same?t.k:vmap(t.k,fx)}
+function vxfEnd(){vxfApply();const x=S.xf;S.xf=S.xg=S.vd=null;if(x.q.join()==x.q0.join()&&!x.vec.dup){if(S.hist[S.hist.length-1]===x.vec.ent)S.hist.pop();ui();render()}else change()}
+function vxfDelete(){const x=S.xf,gone=new Set(x.vec.ini.map(t=>t.st));S.xf=S.xg=S.vd=null;for(const l of S.doc.layers)if(l.type=='vector')for(const c of l.clips)if(c.f&&c.f.strokes.some(s=>gone.has(s)))c.f.strokes=c.f.strokes.filter(s=>!gone.has(s));S.vs=null;change()}
+/* drag helper: the history snapshot is taken once, on the first real movement, and the change is committed on release */
+function vDrag(e,mv,done,pre){const p0=P(e);let m=0;stage.setPointerCapture(e.pointerId);
+const mm=ev=>{const pp=P(ev);if(!m){if(Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)<3)return;m=1;snap();pre&&pre(ev)}mv(pp,p0,ev);render()},
+up=()=>{stage.removeEventListener('pointermove',mm);stage.removeEventListener('pointerup',up);stage.removeEventListener('pointercancel',up);try{stage.releasePointerCapture(e.pointerId)}catch(x){}S.vd=null;if(done)done(m);if(m)change()};
+stage.addEventListener('pointermove',mm);stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up)}
+const vmap=(k,fx)=>k.map(n=>{const a=fx(n[0],n[1]),b=fx(n[3],n[4]),c=fx(n[5],n[6]);return vKeep([vr(a[0]),vr(a[1]),n[2],vr(b[0]),vr(b[1]),vr(c[0]),vr(c[1])],n)});
+function vXform(e,g,q0,h){const ini=g.sts.map(st=>({st,k:st.k.map(n=>n.slice())})),cb=vBoxT(g.sts.map(st=>({...st,s:0,boil:0}))),gc=[(q0[0][0]+q0[2][0])/2,(q0[0][1]+q0[2][1])/2],p0=P(e),a0=h.k=='rot'?Math.atan2(p0.y-gc[1],p0.x-gc[0]):0;
+vDrag(e,(pp,_,ev)=>{if(h.k=='rot'){let an=Math.atan2(pp.y-gc[1],pp.x-gc[0])-a0;if(ev.shiftKey)an=Math.round(an/(Math.PI/12))*Math.PI/12;const co=Math.cos(an),si=Math.sin(an);const rot=(x,y)=>[gc[0]+(x-gc[0])*co-(y-gc[1])*si,gc[1]+(x-gc[0])*si+(y-gc[1])*co];for(const t of ini)t.st.k=vmap(t.k,rot);if(S.vd)S.vd.q=q0.map(a=>rot(a[0],a[1]));return}
+const q=h.H.t=='c'?scaleC(q0,h.H.i,[pp.x,pp.y],ev.shiftKey):scaleE(q0,h.H.i,[pp.x,pp.y],ev.shiftKey),sx=(q[1][0]-q[0][0])/((q0[1][0]-q0[0][0])||1),sy=(q[3][1]-q[0][1])/((q0[3][1]-q0[0][1])||1);if(!isFinite(sx)||!isFinite(sy))return;
+/* thickness stays: scale the centre lines, keeping the same margin to the box as before */
+const fit=(i,s)=>{const a=cb[i],b=cb[i+2],d=b-a,pad=Math.abs(q0[i?3:1][i]-q0[0][i])-d;return d<.5?1:Math.sign(s)*Math.max(0,Math.abs(q[i?3:1][i]-q[0][i])-pad)/d};let kx=fit(0,sx),ky=fit(1,sy);
+if(ev.shiftKey||S.xp){const m=cb[2]-cb[0]>=cb[3]-cb[1]?Math.abs(kx):Math.abs(ky);kx=Math.sign(sx)*m;ky=Math.sign(sy)*m}
+const mid=i=>(q[0][i]+q[i?3:1][i])/2,off=(i,s)=>((cb[i]+cb[i+2])/2-(q0[0][i]+q0[i?3:1][i])/2)*Math.sign(s),nx=mid(0)+off(0,sx),ny=mid(1)+off(1,sy);
+for(const t of ini)t.st.k=vmap(t.k,(x,y)=>[nx+(x-(cb[0]+cb[2])/2)*kx,ny+(y-(cb[1]+cb[3])/2)*ky])},null,()=>vdStart(g.f,g.sts,q0))}
+/* Alt-drag: a copy of each stroke stays where it is now, underneath, and the picked one moves on */
+function vLeaveCopies(sts){const set=new Set(sts),seen=new Set(),cur=fa(L(),S.cur),g=vsGet(),picked=g?g.sts:[];
+for(const l of S.doc.layers)if(l.type=='vector')for(const c of l.clips){const f=c.f;if(!f||seen.has(f)||!f.strokes.some(s=>set.has(s)))continue;seen.add(f);f.strokes=f.strokes.flatMap(s=>set.has(s)?[{...s,...(s.boil?{boil:{...s.boil,sd:boilRand()}}:{})},s]:[s])}
+if(S.vs&&cur&&S.vs.fid==cur.id&&picked.length)S.vs={fid:cur.id,idx:picked.map(s=>cur.strokes.indexOf(s))}}
+/* click: what a press without a drag does */
+function vMove(e,g,click){const ini=g.sts.map(st=>({st,k:st.k.map(n=>n.slice())}));const q0=vQ(vBoxT(g.sts));vDrag(e,(pp,p0,ev)=>{const[dx,dy]=axisLock(Math.round(pp.x-p0.x),Math.round(pp.y-p0.y),ev.shiftKey);for(const t of ini)t.st.k=vmap(t.k,(x,y)=>[x+dx,y+dy]);if(S.vd)S.vd.q=q0.map(a=>[a[0]+dx,a[1]+dy])},m=>{if(!m&&click)click()},ev=>{if(e.altKey||ev.altKey)vLeaveCopies(g.sts);vdStart(g.f,g.sts,q0)})}
+/* nodes */
+const vnk=(i,n)=>i+':'+n;
+/* pointerdown events carry no click count, so a double click is two presses close in time and place */
+function vDbl(e){const n=performance.now(),l=S.vdc;S.vdc={t:n,x:e.clientX,y:e.clientY};return!!l&&n-l.t<450&&Math.hypot(e.clientX-l.x,e.clientY-l.y)<6}
+function vNodeHit(g,p,Z){const r=9/Z;for(let gi=0;gi<g.sts.length;gi++){const k=g.sts[gi].k;for(let ni=0;ni<k.length;ni++){const n=k[ni];for(const[kind,x,y]of[['i',n[3],n[4]],['o',n[5],n[6]]])if(Math.hypot(x-n[0],y-n[1])>.5&&Math.hypot(x-p.x,y-p.y)<=r)return{gi,si:g.idx[gi],ni,kind}}}
+for(let gi=0;gi<g.sts.length;gi++){const k=g.sts[gi].k;for(let ni=0;ni<k.length;ni++)if(Math.hypot(k[ni][0]-p.x,k[ni][1]-p.y)<=r)return{gi,si:g.idx[gi],ni,kind:'a'}}return null}
+function vNodeDrag(e,g,h){const byS=new Map();
+if(h.kind=='a'){if(!S.vn||!S.vn.has(vnk(h.si,h.ni))){S.vn=new Set([vnk(h.si,h.ni)])}render();for(const[s,n]of[...S.vn].map(x=>x.split(':').map(Number))){const gi=g.idx.indexOf(s);if(gi<0)continue;if(!byS.has(gi))byS.set(gi,{st:g.sts[gi],k:g.sts[gi].k.map(a=>a.slice()),ns:[]});byS.get(gi).ns.push(n)}
+vDrag(e,(pp,p0,ev)=>{const[dx,dy]=axisLock(pp.x-p0.x,pp.y-p0.y,ev.shiftKey);for(const t of byS.values()){const nk=t.k.map(a=>a.slice());for(const n of t.ns){const a=t.k[n];nk[n]=vKeep([vr(a[0]+dx),vr(a[1]+dy),a[2],vr(a[3]+dx),vr(a[4]+dy),vr(a[5]+dx),vr(a[6]+dy)],a)}t.st.k=nk}},null,()=>vdStart(g.f,[...byS.values()].map(t=>t.st),vQ([0,0,1,1])));return}
+const st=g.sts[h.gi],k0=st.k.map(a=>a.slice()),a=k0[h.ni],io=h.kind=='o'?[5,6,3,4]:[3,4,5,6],ux=(x,y)=>{const l=Math.hypot(x,y)||1;return[x/l,y/l]},v1=ux(a[io[0]]-a[0],a[io[1]]-a[1]),v2=ux(a[io[2]]-a[0],a[io[3]]-a[1]),l1=Math.hypot(a[io[0]]-a[0],a[io[1]]-a[1]),l2=Math.hypot(a[io[2]]-a[0],a[io[3]]-a[1]),smooth=l1>.5&&l2>.5&&Math.abs(v1[0]*v2[1]-v1[1]*v2[0])<.06&&v1[0]*v2[0]+v1[1]*v2[1]<0,hx=a[io[0]],hy=a[io[1]];
+vDrag(e,(pp,p0,ev)=>{const n=a.slice(),nx=hx+pp.x-p0.x,ny=hy+pp.y-p0.y;n[io[0]]=vr(nx);n[io[1]]=vr(ny);if(smooth&&!ev.altKey){const d=ux(a[0]-nx,a[1]-ny);n[io[2]]=vr(a[0]+d[0]*l2);n[io[3]]=vr(a[1]+d[1]*l2)}const nk=k0.map(x=>x.slice());nk[h.ni]=n;st.k=nk},null,()=>vdStart(g.f,[st],vQ([0,0,1,1])))}
+function vAddNode(st,p,tol){const fl=vFlat(st,1.5);let b=null,bd=1e9;for(const q of fl){const d=Math.hypot(q.x-p.x,q.y-p.y);if(d<bd){bd=d;b=q}}if(!b||bd>b.r+tol||b.t<.001||b.t>.999||st.k.length<2)return-1;const k=st.k,i=b.i,q=b.q,A=k[i],B=k[q],t=b.t,[l,r]=bezSplit([[A[0],A[1]],[A[5],A[6]],[B[3],B[4]],[B[0],B[1]]],t),nk=k.map(a=>a.slice());
+nk[i]=vKeep(vnode(A[0],A[1],A[2],A[3],A[4],l[1][0],l[1][1]),A);nk[q]=vKeep(vnode(B[0],B[1],B[2],r[2][0],r[2][1],B[5],B[6]),B);nk.splice(i+1,0,vnode(l[3][0],l[3][1],A[2]+(B[2]-A[2])*t,l[2][0],l[2][1],r[1][0],r[1][1]));st.k=nk;return i+1}
+function vToggle(st,ni){const k=st.k,n=k[ni],has=Math.hypot(n[3]-n[0],n[4]-n[1])>.5||Math.hypot(n[5]-n[0],n[6]-n[1])>.5,nk=k.map(a=>a.slice());
+if(has)nk[ni]=vKeep(vnode(n[0],n[1],n[2],n[0],n[1],n[0],n[1]),n);else{const[sa,se]=vSubs(k).find(c=>ni>=c[0]&&ni<c[1]),pv=ni>sa?k[ni-1]:st.z?k[se-1]:null,nx=ni<se-1?k[ni+1]:st.z?k[sa]:null,a=pv||n,b=nx||n;let tx=b[0]-a[0],ty=b[1]-a[1];const l=Math.hypot(tx,ty);if(l<1e-6)return false;tx/=l;ty/=l;const dp=pv?Math.hypot(n[0]-pv[0],n[1]-pv[1])/3:0,dn=nx?Math.hypot(nx[0]-n[0],nx[1]-n[1])/3:0;nk[ni]=vKeep(vnode(n[0],n[1],n[2],n[0]-tx*dp,n[1]-ty*dp,n[0]+tx*dn,n[1]+ty*dn),n)}st.k=nk;return true}
+function vDelNodes(){const g=vsGet();if(!g||!S.vn||!S.vn.size||cyBlock())return;snap();const del=new Map();for(const s of S.vn){const[si,ni]=s.split(':').map(Number);if(!del.has(si))del.set(si,new Set());del.get(si).add(ni)}
+const f=g.f,gone=new Set();for(const[si,ns]of del){const st=f.strokes[si],nk=[];for(const[a,e]of vSubs(st.k)){const c=st.k.slice(a,e).filter((_,i)=>!ns.has(a+i));if(!c.length)continue;const h=c[0].slice(0,7);if(nk.length)h[7]=1;nk.push(h,...c.slice(1))}if(nk.length)st.k=nk;else gone.add(si)}
+if(gone.size){f.strokes=f.strokes.filter((_,i)=>!gone.has(i));S.vs={fid:f.id,idx:g.idx.filter(i=>!gone.has(i)).map(i=>i-[...gone].filter(j=>j<i).length)}}S.vn=null;change()}
+function vDelete(){const g=vsGet();if(!g||cyBlock())return;snap();g.f.strokes=g.f.strokes.filter((_,i)=>!g.idx.includes(i));S.vs=S.vn=null;change()}
+function vPaste(inPlace){vhideOff();const l=L();if(!S.vcb||!S.vcb.length||!l||l.type!='vector')return;if(l.locked)return note('Layer is locked');if(!l.vis)return note('Layer is hidden');if(cyBlock())return;snap();const f=ensure(),n=vcopy(S.vcb);let dx=0,dy=0;if(!inPlace){const b=vBoxT(n);if(b){dx=CW()/2-(b[0]+b[2])/2;dy=CH()/2-(b[1]+b[3])/2}}
+for(const st of n)st.k=vmap(st.k,(x,y)=>[x+dx,y+dy]);const s0=f.strokes.length;f.strokes.push(...n);S.vs={fid:f.id,idx:n.map((_,i)=>s0+i)};S.vn=null;if(!VSEL())tool('select');change()}
+/* keys: returns true when the key was used on a vector selection */
+function vecKey(a,e,up){const l=S.doc&&L();if(!l||l.type!='vector'||S.play)return false;if(a!='selall'&&!VSEL())return false;const g=vsGet();
+if(a=='selall'){e.preventDefault();if(!l.vis)return true;const f=fa(l,S.cur);if(!VSEL())tool('select');if(f&&f.strokes.length){S.vs={fid:f.id,idx:f.strokes.map((_,i)=>i)};S.vn=null;render()}return true}
+if(a=='desel'){if(!g&&!S.vn)return false;S.vs=S.vn=null;render();return true}
+if(a=='del'){vhideOff();if(l.locked){note('Layer is locked');return true}if(S.tool=='node'&&S.vn&&S.vn.size){e.preventDefault();vDelNodes();return true}if(!g)return false;e.preventDefault();vDelete();return true}
+if(a=='copy'||a=='cut'){if(!g)return false;e.preventDefault();vhideOff();if(a=='cut'&&l.locked){note('Layer is locked');return true}S.vcb=vcopy(g.sts);S.vcbNew=1;if(a=='cut')vDelete();return true}
+if(a=='sz'){if(!g||l.locked)return false;e.preventDefault();vApply('s',up);return true}return false}
+/* the picked strokes the toolbar can edit, or null */
+function vsPick(){if(!S.doc||S.play||(S.tool!='select'&&S.tool!='node'))return null;const l=L();return l&&l.type=='vector'?vsGet():null}
+/* the toolbar follows the selection: refresh it only when what it shows changes */
+function vSync(){const g=vsPick(),k=g?S.tool+'|'+g.sts.map(s=>s.s+':'+(s.br?s.br.id+s.br.name:'')+JSON.stringify(s.boil||0)).join():boilNew()?'new':'';if(k!==S.vsig){S.vsig=k;renderBP();boilUI()}const a=g?g.sts.map(s=>[s.c,s.fc,s.ns,s.z,s.o].join()).join(';'):k?[BID,S.op,S.color].join():'';if(a!==S.asig){S.asig=a;boilUI()}}
+/* change color (color panel), size ([ ] or the Size box, v = value) or brush (v = brush) of the picked strokes; repeats of one kind within 1.2 s share one undo step */
+function vApply(k,up){if(S.vin)return;const l=S.doc&&L(),g=vsGet();if(!g||!VSEL()||l.locked||cyBlock())return;S.vin=1;try{if(!S.vap||S.vak!=k||k=='b'||Date.now()-S.vap>1200)snap();S.vap=Date.now();S.vak=k;for(const st of g.sts){if(k=='boil'){st.boil={...(st.boil||{...BOIL_DEF,on:0}),...up};if(!st.boil.sd)st.boil.sd=boilRand()}else if(k=='c'){if(st.ns&&st.fc)st.fc=S.color;else st.c=S.color}else if(k=='ap')for(const x in up){if(x=='o')st.o=up.o;else if(up[x])st[x]=up[x];else delete st[x]}else if(k=='b')st.br=vBr(up);else if(k=='w')st.s=up;else st.s=Math.min(5000,Math.max(.5,up?Math.max(st.s+1,Math.round(st.s*1.15)):Math.min(st.s-1,Math.round(st.s/1.15))))}change()}finally{S.vin=0}}
+function vecApply(){vApply('c')}
+/* ---------- Boiling panel: right side of the canvas, collapsible. With picked vector strokes it edits them; with the brush on a vector layer it sets up the strokes drawn next ---------- */
+/* [group, [key, label, min, max, step, full name]] */
+const BOIL_GROUPS=[['Boiling',[['a','Strength',.5,20,.5],['s','Wave size',8,150,1],['wr','Wave random',0,100,1],['ox','Offset X',0,30,.5],['oy','Offset Y',0,30,.5]]],
+['Blob',[['bl','Amount',0,100,1,'Blob amount'],['bsp','Spacing',6,300,1,'Blob spacing'],['bsr','Spacing random',0,100,1,'Blob spacing random'],['bx','Size random',0,100,1,'Blob size random']]],
+['Animation',[['r','Speed',1,24,1],['n','Drawings',2,8,1],['rd','Stroke random',0,100,1]]]];
+const BOIL_ROWS=BOIL_GROUPS.flatMap(g=>g[1]);
+const BOIL_TIP={wr:'0 gives even waves, 100 very uneven ones',ox:'How far the whole line jumps sideways between drawings',oy:'How far the whole line jumps up and down between drawings',bl:'How much the thickness swells and thins',bsp:'Distance along the line from one blob to the next',bsr:'0 spaces the blobs evenly',bx:'0 makes every blob the same size',rd:'How much each stroke boils its own way'};
+const boilRow=([k,n,lo,hi,st,full=n])=>`<div class="br" title="${BOIL_TIP[k]||''}"><span>${n}</span><input type="range" data-k="${k}" min="${lo}" max="${hi}" step="${st}" aria-label="${full}"><input type="number" data-k="${k}" min="${lo}" max="${hi}" step="${st}" aria-label="${full}"><div class="bx" data-b="${k}" role="button" aria-label="${full}"><span></span></div>${boilCP(k,full)}</div>`;
+const boilRand=()=>1+Math.floor(Math.random()*1e9);
+/* copied boiling settings: all of them, or just the one that was copied */
+let BOILCB={};
+const BOIL_ICO={cp:'<svg viewBox="0 0 16 16"><path d="M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3"/></svg>',ps:'<svg viewBox="0 0 16 16"><path d="M5.5 3.5h-2v10h9v-10h-2M5.5 2.5h5v2h-5zM8 6.5v5M5.8 9.3 8 11.5l2.2-2.2"/></svg>'};
+const boilCP=(k,n)=>`<button data-cp="${k}" title="Copy ${n.toLowerCase()}" aria-label="Copy ${n.toLowerCase()}">${BOIL_ICO.cp}</button><button data-ps="${k}" title="Paste ${n.toLowerCase()}" aria-label="Paste ${n.toLowerCase()}">${BOIL_ICO.ps}</button>`;
+let BOILOPEN=1;try{BOILOPEN=+(localStorage.getItem('kulo.boilopen')??1)}catch(e){}
+/* names of the groups folded shut */
+let BOILSHUT=[];try{const v=JSON.parse(localStorage.getItem('kulo.boilshut'));if(Array.isArray(v))BOILSHUT=v}catch(e){}
+const BOILP=document.createElement('div');BOILP.id='boil';BOILP.hidden=true;
+BOILP.innerHTML=`<div class="ptb"><div role="tablist"><button role="tab" data-tab="ap">Stroke &amp; Fill</button><button role="tab" data-tab="bo">Boiling</button></div><button class="pfd" title="Collapse panel" aria-label="Collapse panel"></button></div><div class="pbd"><div class="ptl"></div><div class="bbd abd" role="tabpanel"><div class="br"><label class="cb"><input type="checkbox" data-a="st">Stroke</label><button class="sw" data-a="stc" title="Stroke color" aria-label="Stroke color"></button></div><div class="br"><label class="cb"><input type="checkbox" data-a="fl">Fill</label><button class="sw" data-a="flc" title="Fill color" aria-label="Fill color"></button></div><div class="br"><label class="cb"><input type="checkbox" data-a="z">Closed path</label></div><div class="br"><span>Brush</span><select data-a="br" aria-label="Brush"></select></div><div class="br"><span>Opacity</span><input type="range" data-a="o" min="1" max="100" aria-label="Path opacity"><input type="number" data-a="o" min="1" max="100" aria-label="Path opacity"><div class="bx" data-b="op" role="button" aria-label="Path opacity"><span></span></div></div></div><div class="bbd obd" role="tabpanel"><label class="cb" title="Turns itself off when you draw, pick another tool, copy, paste, delete or use the timeline"><input type="checkbox" data-v="hide">Hide path &amp; handles</label><div class="br"><label class="cb"><input type="checkbox" data-k="on">Enable</label>${boilCP('on','Enable')}</div>${BOIL_GROUPS.map(([g,rows])=>`<details class="bsg" data-g="${g}"${BOILSHUT.includes(g)?'':' open'}><summary class="bgr">${g}</summary><div>${rows.map(boilRow).join('')}</div></details>`).join('')}<div class="bft"><button class="tx" data-cp="*">Copy all</button><button class="tx" data-ps="*">Paste all</button></div></div></div>`;
+$('#ws').appendChild(BOILP);
+for(const d of $$('.bsg',BOILP)){d.ontoggle=()=>{BOILSHUT=$$('.bsg',BOILP).filter(x=>!x.open).map(x=>x.dataset.g);try{localStorage.setItem('kulo.boilshut',JSON.stringify(BOILSHUT))}catch(e){}};d.firstChild.addEventListener('click',e=>e.currentTarget.blur())}
+let BOILNEW={...BOIL_DEF,on:0};
+/* stroke and fill of the strokes drawn next: ns = no line, fill = filled with fc, z = closed */
+let APNEW={ns:0,fill:0,fc:'',z:0};
+/* the panel's open tab: 'ap' Stroke & Fill, 'bo' Boiling */
+let BOILTAB='ap';try{if(localStorage.getItem('kulo.boiltab')=='bo')BOILTAB='bo'}catch(e){}
+/* ---------- Per-project tool settings (S.doc.pf, saved in the .kulo file, not part of undo): selected brush, size, hardness, opacity, link buttons, boiling for new strokes. A project without them keeps the current brush settings and starts with boiling off ---------- */
+const PF_NUM={sizeB:[1,5000],sizeE:[1,5000],opB:[.01,1],opE:[.01,1],hardE:[0,100],lkS:[0,1],lkO:[0,1],lkH:[0,1]};
+const pfNow=()=>{const p={brush:BID,hardB:S.hardB,boil:{...BOILNEW},path:{...APNEW}};for(const k in PF_NUM)p[k]=S[k];return p};
+function pfLoad(){const p=S.doc.pf&&typeof S.doc.pf=='object'?S.doc.pf:{};BE=null;S.bo=0;S.vsig=null;
+for(const k in PF_NUM)if(Number.isFinite(p[k]))S[k]=clamp(p[k],...PF_NUM[k]);
+if(BR.some(b=>b.id==p.brush))BID=p.brush;
+if('hardB'in p)S.hardB=Number.isFinite(p.hardB)?clamp(p.hardB,0,100):null;
+APNEW={ns:0,fill:0,fc:'',z:0};if(p.path&&typeof p.path=='object'){for(const k of['ns','fill','z'])APNEW[k]=p.path[k]?1:0;if(/^#[0-9a-f]{6}$/i.test(p.path.fc))APNEW.fc=p.path.fc}
+BOILNEW={...BOIL_DEF,on:0};if(p.boil&&typeof p.boil=='object')for(const k in BOILNEW)if(Number.isFinite(p.boil[k]))BOILNEW[k]=p.boil[k];
+S.doc.pf=pfNow()/* the starting point: opening a project does not save it */}
+/* copy the settings into the open project; true when something changed */
+function pfStore(){if(!S.doc||APP!='scene')return false;const p=pfNow();if(JSON.stringify(p)==JSON.stringify(S.doc.pf))return false;S.doc.pf=p;return true}
+setInterval(()=>{if(!S.drawing&&!S.play&&pfStore())save()},500);
+const boilNew=()=>!!S.doc&&!S.play&&S.tool=='brush'&&L().type=='vector';
+function boilUI(){const g=vsPick(),nw=!g&&boilNew();BOILP.hidden=!g&&!nw;if(!g&&!nw)return;const sts=g?g.sts:[{boil:BOILNEW}],first=sts[0].boil||BOIL_DEF,on=sts.filter(s=>s.boil&&s.boil.on).length;
+$('.ptl',BOILP).textContent=g?'Picked paths':'New strokes';
+$$('[data-tab]',BOILP).forEach(b=>{const on=b.dataset.tab==BOILTAB;b.classList.toggle('on',on);b.setAttribute('aria-selected',on)});
+$('.abd',BOILP).hidden=BOILTAB!='ap';$('.obd',BOILP).hidden=BOILTAB!='bo';$('.pbd',BOILP).hidden=!BOILOPEN;{const f=$('.pfd',BOILP);if(!f.firstChild)f.innerHTML='<svg viewBox="0 0 16 16"><path d="M3.5 6 8 10.5 12.5 6"/></svg>';BOILP.classList.toggle('fold',!BOILOPEN);f.title=BOILOPEN?'Collapse panel':'Expand panel';f.setAttribute('aria-label',f.title)}
+apUI(g);
+const cb=$('[data-k=on]',BOILP);cb.checked=on==sts.length;cb.indeterminate=on>0&&on<sts.length;
+$('[data-v=hide]',BOILP).checked=!!S.vhide;$$('[data-ps]',BOILP).forEach(b=>{const k=b.dataset.ps;b.disabled=k=='*'?!['on',...BOIL_ROWS.map(r=>r[0])].every(x=>x in BOILCB):!(k in BOILCB)});
+for(const[k]of BOIL_ROWS){const i=$(`[data-k=${k}]`,BOILP);const num=i.nextElementSibling;i.disabled=num.disabled=!on;i.value=first[k]??BOIL_DEF[k];if(num!==document.activeElement)num.value=i.value;i.style.setProperty('--v',(i.value-i.min)/(i.max-i.min)*100);
+const x=$(`[data-b=${k}]`,BOILP),t=$('span',x);x.classList.toggle('off',!on);x.style.setProperty('--f',(i.value-i.min)/(i.max-i.min)*100+'%');if(t)t.textContent=i.value}
+boilPos()}
+/* right edge of the canvas, below the tool options bar when that reaches across */
+function boilPos(){if(BOILP.hidden)return;const r=stage.getBoundingClientRect(),sub=$('#sub');BOILP.style.right=(innerWidth-r.right+8)+'px';let top=r.top+8;if(getComputedStyle(sub).visibility!='hidden'){const s=sub.getBoundingClientRect();if(s.right>r.right-BOILP.offsetWidth-16&&s.bottom+8>top&&s.top<r.bottom)top=s.bottom+8}BOILP.style.top=top+'px';BOILP.style.maxHeight=Math.max(60,r.bottom-top-8)+'px'}
+addEventListener('resize',boilPos);
+BOILP.addEventListener('pointerdown',e=>e.stopPropagation());
+const boilShow=(tab,open)=>{BOILTAB=tab;BOILOPEN=open;try{localStorage.setItem('kulo.boiltab',tab);localStorage.setItem('kulo.boilopen',open)}catch(x){}BOILP.scrollTop=0;boilUI()};
+/* picking a tab also opens a collapsed panel */
+$$('[data-tab]',BOILP).forEach(b=>b.onclick=()=>{b.blur();boilShow(b.dataset.tab,1)});
+$('.pfd',BOILP).onclick=e=>{e.currentTarget.blur();boilShow(BOILTAB,BOILOPEN?0:1)};
+/* ----- Stroke & Fill rows: the picked paths, or the strokes drawn next ----- */
+function apUI(g){const q=k=>$(`[data-a=${k}]`,BOILP),sts=g&&g.sts,box=(k,n,all)=>{const c=q(k);c.checked=n==all;c.indeterminate=n>0&&n<all};
+if(g){const n=sts.length;box('st',sts.filter(s=>!s.ns).length,n);box('fl',sts.filter(s=>s.fc).length,n);box('z',sts.filter(s=>s.z).length,n)}else{box('st',APNEW.ns?0:1,1);box('fl',APNEW.fill?1:0,1);box('z',APNEW.z?1:0,1)}
+q('stc').style.background=g?sts[0].c:S.color;const fc=g?(sts.find(s=>s.fc)||{}).fc:APNEW.fill&&APNEW.fc;q('flc').style.background=fc||'';q('flc').classList.toggle('none',!fc);
+const sel=q('br'),id=g?(sts.every(s=>s.br&&s.br.id==(sts[0].br||{}).id)?sts[0].br.id:''):BID;sel.innerHTML=(BR.some(b=>b.id==id)?'':'<option value="" hidden></option>')+BR.map(b=>`<option value="${escH(b.id).replace(/"/g,'&quot;')}">${escH(b.name)}</option>`).join('');sel.value=BR.some(b=>b.id==id)?id:'';
+const[r,num]=$$('[data-a=o]',BOILP),o=Math.round((g?sts[0].o:S.op)*100);r.value=o;if(num!==document.activeElement)num.value=o;r.style.setProperty('--v',(o-1)/99*100);
+const x=$('[data-b=op]',BOILP),t=$('span',x);x.style.setProperty('--f',(o-1)/99*100+'%');if(t)t.textContent=o}
+function apSet(up,slide){if(vsPick()){if(!slide)S.vap=0;vApply('ap',up)}else{if('ns'in up)APNEW.ns=up.ns?1:0;if('fc'in up){APNEW.fill=up.fc?1:0;if(up.fc)APNEW.fc=up.fc}if('z'in up)APNEW.z=up.z?1:0;if('o'in up){S.op=up.o;$('#bop').value=$('#bopn').value=Math.round(up.o*100)}}}
+BOILP.addEventListener('input',e=>{const i=e.target,k=i.dataset.a;if(!k)return;const g=vsPick();
+if(k=='o'){if(i.type=='number'&&!(+i.value>=1&&+i.value<=100))return;apSet({o:+i.value/100},1)}else if(k=='st')apSet({ns:i.checked?0:1});else if(k=='z')apSet({z:i.checked?1:0});else if(k=='fl')apSet({fc:i.checked?(g?(g.sts.find(s=>s.fc)||{}).fc:APNEW.fc)||S.color:''});
+else if(k=='br'){const b=BR.find(b=>b.id==i.value);if(!b)return;if(g){S.vap=0;vApply('b',b)}else{BID=b.id;S.hardB=null;brSave()}ui()}boilUI()});
+/* the colour squares take the current colour */
+BOILP.addEventListener('click',e=>{const b=e.target.closest('button.sw');if(!b)return;b.blur();const g=vsPick();if(b.dataset.a=='flc')apSet({fc:S.color});else if(g){S.vap=0;snap();for(const s of g.sts)s.c=S.color;change()}boilUI();render()});
+function boilSet(up){if(vsPick())vApply('boil',up);else{BOILNEW={...BOILNEW,...up}}}
+/* small screens show one box per setting instead of the slider and number box, like the layer opacity: drag up / down, or tap to type */
+let BOILBX=null;
+/* the input behind a box, and setting its value ('op' = path opacity, else a boiling setting) */
+const boxIn=k=>$(k=='op'?'input[data-a=o]':`input[data-k=${k}]`,BOILP),boxSet=(k,v)=>k=='op'?apSet({o:v/100},1):boilSet({[k]:v});
+BOILP.addEventListener('pointerdown',e=>{const w=e.target.closest('.bx');if(!w||e.button||w.classList.contains('off')||e.target.tagName=='INPUT')return;e.preventDefault();w.setPointerCapture(e.pointerId);const k=w.dataset.b;BOILBX={w,k,id:e.pointerId,y:e.clientY,o:+boxIn(k).value,m:0}});
+BOILP.addEventListener('pointermove',e=>{const d=BOILBX;if(!d||e.pointerId!=d.id)return;const dy=d.y-e.clientY;if(!d.m){if(Math.abs(dy)<4)return;d.m=1}
+const i=boxIn(d.k),lo=+i.min,hi=+i.max,st=+i.step||1,v=clamp(lo+Math.round((d.o+dy*(hi-lo)/160-lo)/st)*st,lo,hi);if(v!=+i.value){boxSet(d.k,v);boilUI()}});
+function boilType(w,k){const r=boxIn(k);w.innerHTML=`<input type="number" min="${r.min}" max="${r.max}" step="${r.step||1}" value="${r.value}">`;const i=w.firstChild;i.focus();i.select();let done=0;
+const fin=ok=>{if(done)return;done=1;const v=parseFloat(i.value);w.innerHTML='<span></span>';if(ok&&isFinite(v)&&v!=+r.value)boxSet(k,clamp(v,+r.min,+r.max));boilUI()};
+i.onkeydown=e=>{if(e.key=='Enter')fin(1);else if(e.key=='Escape')fin(0)};i.onblur=()=>fin(1)}
+for(const t of['pointerup','pointercancel'])BOILP.addEventListener(t,e=>{const d=BOILBX;if(!d||e.pointerId!=d.id)return;BOILBX=null;if(t=='pointerup'&&!d.m)boilType(d.w,d.k)});
+BOILP.addEventListener('input',e=>{const i=e.target,k=i.dataset.k;if(!k)return;/* the box's own field has no data-k */if(i.type=='number'&&!(i.value!==''&&+i.value>=+i.min&&+i.value<=+i.max))return;boilSet({[k]:k=='on'?+i.checked:+i.value});boilUI()});
+BOILP.addEventListener('change',e=>{if(e.target.dataset.v!='hide')return;S.vhide=e.target.checked?1:0;render()});
+BOILP.addEventListener('click',e=>{const b=e.target.closest('[data-cp],[data-ps]');if(!b)return;b.blur();const all=['on',...BOIL_ROWS.map(r=>r[0])],k=b.dataset.cp||b.dataset.ps,keys=k=='*'?all:[k],name=k=='*'?'all boiling settings':k=='on'?'Enable':(r=>r[5]||r[1])(BOIL_ROWS.find(r=>r[0]==k)).toLowerCase();
+if(b.dataset.cp){const g=vsPick(),src=g?{...BOIL_DEF,on:0,...g.sts[0].boil}:BOILNEW;BOILCB=Object.fromEntries(keys.map(x=>[x,+src[x]]));note('Copied '+name)}
+else{S.vap=0;boilSet(Object.fromEntries(keys.filter(x=>x in BOILCB).map(x=>[x,BOILCB[x]])));note('Pasted '+name)}boilUI()});
+/* "Hide path & handles" lasts only while you look: any edit brings the paths back */
+function vhideOff(){if(!S.vhide)return;S.vhide=0;boilUI();render();
+/* said after whatever the action itself reports, so neither message is lost */
+setTimeout(()=>{const n=$('#cn'),t='Path and handles are visible again',m=n.hidden||n.textContent.includes(t)?'':n.textContent;note((m?m+' \u00B7 ':'')+t,2600)})}
+addEventListener('pointerdown',e=>{if(!S.vhide||!e.target.closest)return;if(e.target.closest('#tlw'))return vhideOff();
+if(e.target.closest('#stage')&&!e.target.closest('#sd,#op,#cm')&&(e.button==0||e.button==5)&&!S.space&&['brush','eraser','fill','select','xf','node'].includes(S.tool))vhideOff()},true);
+/* a typed number outside the range is pulled into it when the box is left */
+BOILP.addEventListener('change',e=>{const i=e.target;if(i.type!='number'){if(i.blur)i.blur();return}const v=parseFloat(i.value);i.value=isFinite(v)?clamp(v,+i.min,+i.max):i.previousElementSibling.value;i.dispatchEvent(new Event('input',{bubbles:true}))});
+BOILP.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.type=='number'){e.preventDefault();e.stopPropagation();e.target.blur()}});
+BOILP.addEventListener('focusout',e=>{if(e.target.type=='number')setTimeout(boilUI)});
+function vecPaths(o,dpr,w,h){if((S.tool!='brush'&&S.tool!='eraser')||!S.showPaths||S.vhide||S.play||!S.doc)return;const l=L(),f=l&&l.type=='vector'&&l.vis&&fa(l,S.cur);if(!f||!f.strokes)return;
+o.save();o.setTransform(dpr,0,0,dpr,0,0);o.translate(w/2+S.px,h/2+S.py);o.rotate((S.rot||0)*Math.PI/180);o.scale(S.flip?-S.z:S.z,S.z);o.translate(-CW()/2,-CH()/2);o.lineJoin=o.lineCap='round';o.lineWidth=1.25/S.z;o.strokeStyle='#4af';for(const st of f.strokes)if(st.k&&st.k.length){o.beginPath();if(st.k.length==1){o.arc(st.k[0][0],st.k[0][1],2/S.z,0,7)}else vpath(o,st);o.stroke()}o.restore()}
+function vecOv(o,dpr,w,h){vSync();vecPaths(o,dpr,w,h);if(!VSEL()||S.play||!S.doc)return false;const l=L();if(!l||l.type!='vector')return false;const g=vsGet(),m=S.vm;if(!g&&!m)return false;
+o.setTransform(dpr,0,0,dpr,0,0);o.translate(w/2+S.px,h/2+S.py);o.rotate((S.rot||0)*Math.PI/180);o.scale(S.flip?-S.z:S.z,S.z);o.translate(-CW()/2,-CH()/2);const Z=S.z;
+if(g&&!S.vhide){o.save();o.lineJoin=o.lineCap='round';o.lineWidth=1.5/Z;o.strokeStyle='#4af';for(const st of g.sts)if(st.k&&st.k.length){o.beginPath();vpath(o,st);o.stroke()}o.restore();
+if(S.tool=='select'){const b=vBoxT(g.sts);if(b)drawXf(o,vQ(b),Z)}
+else{o.save();o.lineWidth=1/Z;const r=4/Z;g.sts.forEach((st,gi)=>st.k.forEach((n,ni)=>{const on=S.vn&&S.vn.has(vnk(g.idx[gi],ni));for(const[x,y]of[[n[3],n[4]],[n[5],n[6]]])if(Math.hypot(x-n[0],y-n[1])>.5){o.strokeStyle='#4af';o.beginPath();o.moveTo(n[0],n[1]);o.lineTo(x,y);o.stroke();o.fillStyle='#fff';o.beginPath();o.arc(x,y,r*.8,0,7);o.fill();o.stroke()}
+o.fillStyle=on?'#4af':'#fff';o.strokeStyle=on?'#fff':'#4af';o.beginPath();o.rect(n[0]-r,n[1]-r,2*r,2*r);o.fill();o.stroke()}));o.restore()}}
+if(m){const P=vPoly(m);o.save();o.lineWidth=1/Z;for(const[col,dash]of[['#fff',[]],['#000',[4/Z,4/Z]]]){o.strokeStyle=col;o.setLineDash(dash);o.beginPath();P.forEach((q,i)=>i?o.lineTo(q[0],q[1]):o.moveTo(q[0],q[1]));o.closePath();o.stroke()}o.restore()}
+return true}
+function vMarq(e,node,g){const p0=P(e),m=S.vm={sh:node?'rect':(S.sm||'lasso'),a:[p0.x,p0.y],b:[p0.x,p0.y],pts:[[p0.x,p0.y]]},md=vMode(e);let mv=0;stage.setPointerCapture(e.pointerId);
+const mm=ev=>{const q=P(ev);m.b=[q.x,q.y];m.pts.push([q.x,q.y]);if(Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)>3)mv=1;render()},
+up=()=>{stage.removeEventListener('pointermove',mm);stage.removeEventListener('pointerup',up);stage.removeEventListener('pointercancel',up);try{stage.releasePointerCapture(e.pointerId)}catch(x){}S.vm=null;const f=fa(L(),S.cur);if(!f){render();return}
+if(node&&g){if(!mv){if(S.vn&&S.vn.size)S.vn=null;else S.vs=null}else{const P=vPoly(m),hit=[];g.sts.forEach((st,gi)=>st.k.forEach((n,ni)=>{if(inPoly(n[0],n[1],P))hit.push(vnk(g.idx[gi],ni))}));const cur=S.vn?[...S.vn]:[];S.vn=new Set(md=='add'?[...cur,...hit]:md=='sub'?cur.filter(x=>!hit.includes(x)):hit)}}
+else{const cur=g?g.idx:[];let nx;if(!mv)nx=md=='new'?[]:cur;else nx=vMix(cur,vTouch(f,vPoly(m)),md);S.vs=nx.length?{fid:f.id,idx:nx}:null;S.vn=null}render()};
+stage.addEventListener('pointermove',mm);stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);render()}
+stage.addEventListener('pointerdown',e=>{if(e.button||!S.doc||S.play||!VSEL()||S.pan||S.rg||S.space)return;const l=L();if(!l)return;if(l.type!='vector'){if(S.tool=='node'){e.stopImmediatePropagation();note('This tool only works on vector layers')}return}
+e.preventDefault();e.stopImmediatePropagation();if(l.locked)return note('Layer is locked');if(!l.vis)return note('Layer is hidden');
+const p=P(e),Z=S.z,f=fa(l,S.cur),tol=6/Z,node=S.tool=='node',dbl=vDbl(e);let g=vsGet();
+if(node&&g){const h=vNodeHit(g,p,Z);if(h){if(cyBlock())return;if(dbl&&h.kind=='a'){S.vdc=null;snap();if(vToggle(g.sts[h.gi],h.ni))change();return}
+if(h.kind=='a'&&e.shiftKey){const k=vnk(h.si,h.ni);S.vn=S.vn||new Set();S.vn.has(k)?S.vn.delete(k):S.vn.add(k);render();return}return vNodeDrag(e,g,h)}}
+if(!node&&g){const b=vBoxT(g.sts),h=b&&xfHit(p,vQ(b),Z);if(h&&h.k!='mv'){stage.style.cursor=xfCursor(h);if(!cyBlock())vXform(e,g,vQ(b),h);return}
+/* as with every transform box, dragging inside it moves what is in it (a stroke under the pointer is picked first) */
+const altMove=e.altKey&&!e.shiftKey&&(S.sx||'new')=='new';
+if(h&&!node&&(vMode(e)=='new'||altMove)&&!(f&&vHit(f,p,tol)>=0)){stage.style.cursor='move';if(!cyBlock())vMove(e,g);return}}
+const hi=f?vHit(f,p,tol):-1;
+if(hi>=0){if(node){if(g&&g.idx.includes(hi)&&dbl){S.vdc=null;if(cyBlock())return;const gi=g.idx.indexOf(hi),st=g.sts[gi];if(vAddNode({...st,k:st.k.map(a=>a.slice())},p,tol)>=0){snap();const ni=vAddNode(st,p,tol);S.vn=new Set([vnk(hi,ni)]);change()}return}
+const md=vMode(e);S.vs={fid:f.id,idx:vMix(g?g.idx:[],[hi],md=='new'?'new':md)};if(!S.vs.idx.length)S.vs=null;S.vn=null;render();return}
+const md=vMode(e);if(g&&g.idx.includes(hi)&&e.altKey&&!e.shiftKey&&(S.sx||'new')=='new'){if(!cyBlock())vMove(e,g,()=>{S.vs={fid:f.id,idx:g.idx.filter(i=>i!=hi)};if(!S.vs.idx.length)S.vs=null;render()});return}
+if(g&&g.idx.includes(hi)){if(md=='add'||md=='sub'){S.vs={fid:f.id,idx:g.idx.filter(i=>i!=hi)};if(!S.vs.idx.length)S.vs=null;render();return}}else S.vs={fid:f.id,idx:vMix(g?g.idx:[],[hi],md=='new'?'new':md)};
+const g2=vsGet();if(g2&&!cyBlock())vMove(e,g2);render();return}
+vMarq(e,node,g)},true);
+/* cursor type (Settings > Cursor): 'sys' the system draws the ring as the mouse cursor, 'pred' an element drawn ahead of the pointer by S.clead ms, 'std' an element at the last pointer position.
+   Browsers ignore cursor images over 128 px, so a bigger ring in 'sys' is drawn like 'pred' */
+const CURCSS=document.head.appendChild(document.createElement('style'));
+function curImg(d,arrow){const n=Math.min(128,Math.max(Math.ceil(d)+3,arrow?44:11))+1&~1,h=n/2,ring=(w,c)=>`<circle cx="${h}" cy="${h}" r="${(d-1)/2}" fill="none" stroke="${c}" stroke-width="${w}"/>`;
+const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${n}">${d?ring(3,'rgba(0,0,0,.65)')+ring(1,'#fff'):''}${arrow?`<path d="M${h} ${h}v16l4-4 3 7 3-1.5-3-6.5h5.5z" fill="#fff" stroke="#000"/>`:''}</svg>`;
+return`url("data:image/svg+xml,${encodeURIComponent(svg)}") ${h} ${h},crosshair`}
+/* the pen crosshair: a plain element moved by the compositor, never predicted, so it sits exactly under the pen */
+const PX=document.createElement('div');PX.id='bx';PX.hidden=true;stage.appendChild(PX);
+function penCross(p){PX.hidden=!p;if(!p)return;const r=S.pxr||(S.pxr=stage.getBoundingClientRect());PX.style.transform=`translate3d(${p.x-r.left-8.5}px,${p.y-r.top-8.5}px,0)`}
+if('onpointerrawupdate'in window)stage.addEventListener('pointerrawupdate',e=>{if(S.pd&&e.pointerType=='pen'&&!PX.hidden)penCross({x:e.clientX,y:e.clientY})});
+function curUpd(){let c=$('#bcur');const l=S.doc&&L(),ok=!!(l&&(S.tool=='brush'||S.tool=='eraser')&&!isAL(l)&&!S.pan&&!S.rg&&!S.space&&!S.play),ring=S.cs?Math.max(5,S.size*S.z):0,
+/* vector layers always use the system cursor, and never predict */
+vec=ok&&l.type=='vector',ct=vec?'sys':S.ct,
+/* while a pen touches the canvas the system cursor can vanish, so our own crosshair takes its place */
+pen=ok&&!!S.pd,nat=ok&&!pen&&ct=='sys'&&ring&&ring<=125,
+css=nat?`#stage.nc{cursor:${curImg(Math.round(ring),S.cs==2)}}`:'';if(CURCSS.textContent!=css)CURCSS.textContent=css;stage.classList.toggle('nc',!!nat);
+penCross(pen&&S.cp);
+/* the element ring: for the other two types, for 'sys' sizes too big for a cursor image, and under the pen */
+const on=ok&&!nat&&!!S.cp&&(ct=='sys'?!!ring:!!S.cs);stage.classList.toggle('bc',pen||on&&S.cs==1);
+if(!on){if(c)c.hidden=true;return}if(!c){c=document.createElement('div');c.id='bcur';stage.appendChild(c)}const d=ring||7,r=stage.getBoundingClientRect();c.hidden=false;if(c._d!=d){c._d=d;c.style.width=c.style.height=d+'px'}
+const x=S.cp.x-r.left,y=S.cp.y-r.top;if(ct=='std'){c.style.transform='';c.style.left=x+'px';c.style.top=y+'px'}else{c.style.left=c.style.top='0px';c.style.transform=`translate3d(${x+(vec?0:CUR.dx)-d/2}px,${y+(vec?0:CUR.dy)-d/2}px,0)`}}
+/* prediction: the pointer's speed over the last 30 ms, carried S.clead ms ahead; it drops back once the pointer rests */
+const CUR={h:[],dx:0,dy:0,t:0};
+function curStill(){clearTimeout(CUR.t);CUR.h=[];CUR.dx=CUR.dy=0}
+function curPredict(e){clearTimeout(CUR.t);const h=CUR.h,t=e.timeStamp;h.push({x:e.clientX,y:e.clientY,t});while(h.length>2&&t-h[0].t>30)h.shift();const dt=t-h[0].t,k=dt>4&&dt<60?S.clead/dt:0;CUR.dx=(e.clientX-h[0].x)*k;CUR.dy=(e.clientY-h[0].y)*k;CUR.t=setTimeout(()=>{curStill();curUpd()},60)}
+function curType(v){S.ct=v=='pred'||v=='std'?v:'sys';try{localStorage.setItem('kulo.curtype',S.ct)}catch(e){}curStill();curUpd()}
+function curLead(v){S.clead=clamp(v,0,50);try{localStorage.setItem('kulo.curlead',S.clead)}catch(e){}$('#s_clv').textContent=S.clead+' ms';curStill();curUpd()}
+S.ct='sys';S.clead=24;try{const t=localStorage.getItem('kulo.curtype'),v=localStorage.getItem('kulo.curlead');if(t=='pred'||t=='std')S.ct=t;if(v!=null&&!isNaN(v))S.clead=clamp(+v,0,50)}catch(e){}
+/* size on cursor: 0 disabled, 1 hide the cursor and show the size, 2 keep the cursor and show the size */
+const CSN=['Size on cursor: disabled','Size on cursor: cursor hidden, size shown','Size on cursor: cursor kept, size shown'];
+function curSet(v,n){S.cs=v==1||v==2?+v:0;try{localStorage.setItem('kulo.cursize',S.cs)}catch(e){}const k=$('#s_cs');if(k)k.value=S.cs;curUpd();if(n)note(CSN[S.cs])}
+try{S.cs=Math.min(2,Math.max(0,+localStorage.getItem('kulo.cursize')||0))}catch(e){}
+stage.addEventListener('pointermove',e=>{S.cp={x:e.clientX,y:e.clientY};curPredict(e);curUpd()});
+/* S.pd: a pen is touching the canvas */
+stage.addEventListener('pointerdown',e=>{if(e.pointerType=='pen'){S.pd=1;S.pxr=null;S.cp={x:e.clientX,y:e.clientY};curUpd()}},true);for(const t of['pointerup','pointercancel'])addEventListener(t,e=>{if(S.pd&&e.pointerType=='pen'){S.pd=0;curUpd()}},true);stage.addEventListener('pointerleave',()=>{S.cp=null;curStill();curUpd()});
+/* the selection-mode button shows the mode in force: Shift adds and Alt subtracts while held, then it returns to the chosen mode */
+function selShow(){const b=$('[data-a=sm]');if(b)b.innerHTML=ic({new:'smn',add:'sma',sub:'sms'}[S.kA?'sub':S.kS?'add':S.sx])}
+for(const t of['keydown','keyup'])addEventListener(t,e=>{if(e.key=='Shift'||e.key=='Alt'){S.kS=e.shiftKey;S.kA=e.altKey;selShow();if(t=='keyup'&&e.key=='Alt'&&S.tool=='select')e.preventDefault()}});addEventListener('blur',()=>{S.kS=S.kA=0;selShow()});
+/* Select/Transform antialiasing (off by default, remembered) */
+S.saa=0;try{if(localStorage.getItem('kulo.selaa')=='1')S.saa=1}catch(e){}
+/* clip g to selection s; with antialiasing off the edge is cut on whole pixels (coverage 50% or more) */
+function selClip(g,s){g.beginPath();if(s.m=='mask'){const d=maskData(s),w=s.w,h=s.h;for(let j=0;j<h;j++)for(let i=0,i0=-1;i<=w;i++){const on=i<w&&d[(j*w+i)*4+3]>0;if(on){if(i0<0)i0=i}else if(i0>=0){g.rect(s.x+i0,s.y+j,i-i0,1);i0=-1}}g.clip();return}if(S.saa){selPath(g,s);g.clip(selRule(s));return}
+const W=work.width,H=work.height,m=document.createElement('canvas');m.width=W;m.height=H;const t=m.getContext('2d',{willReadFrequently:true});t.beginPath();selPath(t,s);t.fill(selRule(s));const d=t.getImageData(0,0,W,H).data;
+for(let y=0;y<H;y++)for(let x=0,x0=-1;x<=W;x++){const on=x<W&&d[(y*W+x)*4+3]>=128;if(on){if(x0<0)x0=x}else if(x0>=0){g.rect(x0,y,x-x0,1);x0=-1}}g.clip()}
+function clearSel(){const c=work.getContext('2d');c.save();selClip(c,S.sel);c.clearRect(0,0,work.width,work.height);c.restore()}
+function lift(){const s=S.sel,W=work.width,H=work.height;let x=0,y=0,w=W,h=H;if(s&&!s.inv){x=Math.max(0,Math.floor(s.x));y=Math.max(0,Math.floor(s.y));w=Math.min(W,Math.ceil(s.x+s.w))-x;h=Math.min(H,Math.ceil(s.y+s.h))-y;if(w<1||h<1)return null}else if(!s){const d=work.getContext('2d').getImageData(0,0,W,H).data;let x0=W,y0=H,x1=-1,y1=-1;for(let j=0;j<H;j++)for(let i=0;i<W;i++)if(d[(j*W+i)*4+3]){if(i<x0)x0=i;if(i>x1)x1=i;if(j<y0)y0=j;if(j>y1)y1=j}if(x1<0)return null;x=x0;y=y0;w=x1-x0+1;h=y1-y0+1}
+const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.save();g.translate(-x,-y);if(s){selClip(g,s)}g.drawImage(work,0,0);g.restore();if(s)clearSel();else work.getContext('2d').clearRect(0,0,W,H);S.at={lid:S.lid,cur:S.cur};return{c,x,y,w,h}}
+/* the same piece of every other selected frame, lifted along with the current one so a move carries them all */
+function multiCut(fs,s,r){const W=work.width,H=work.height;return fs.map(f=>{const rest=document.createElement('canvas');rest.width=W;rest.height=H;dr(rest.getContext('2d'),img(f.img));const c=document.createElement('canvas');c.width=r.w;c.height=r.h;const g=c.getContext('2d');g.save();g.translate(-r.x,-r.y);selClip(g,s);g.drawImage(rest,0,0);g.restore();const t=rest.getContext('2d');t.save();selClip(t,s);t.clearRect(0,0,W,H);t.restore();return{id:f.id,rest,c}})}
+/* Transform with several frames selected applies the same transform to every selected raster drawing */
+function multiTargets(){const c=clipAt(L(),S.cur);if(!c||!S.csel.has(c.id))return[];return S.doc.layers.filter(l=>l.type=='raster'&&l.vis&&!l.locked).flatMap(l=>l.clips.filter(k=>S.csel.has(k.id)&&k.f&&k.f.img&&k!==c).map(k=>k.f))}
+function inkBox(cs){let x0=1e9,y0=1e9,x1=-1,y1=-1;for(const c of cs){const W=c.width,d=c.getContext('2d').getImageData(0,0,W,c.height).data;for(let i=3,n=0;i<d.length;i+=4,n++)if(d[i]){const x=n%W,y=n/W|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}return x1<0?null:{x:x0,y:y0,w:x1-x0+1,h:y1-y0+1}}
+function multiBegin(fs){const wait=fs.filter(f=>!img(f.img));if(wait.length){Promise.all(wait.map(f=>img(f.img)||IC.get(f.img).decode())).then(()=>{if(S.tool=='xf'&&!S.xf){syncWork();xfBegin();render()}},()=>{});return false}
+const W=work.width,H=work.height,full=im=>{const c=document.createElement('canvas');c.width=W;c.height=H;dr(c.getContext('2d'),im);return c},rest=fs.map(f=>full(img(f.img))),s=S.sel;let x=0,y=0,w=W,h=H;
+if(s&&!s.inv){x=Math.max(0,Math.floor(s.x));y=Math.max(0,Math.floor(s.y));w=Math.min(W,Math.ceil(s.x+s.w))-x;h=Math.min(H,Math.ceil(s.y+s.h))-y}else if(!s){const b=inkBox([work,...rest]);if(!b)return false;({x,y,w,h}=b)}if(w<1||h<1)return false;
+const cut=src=>{const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.translate(-x,-y);if(s){selClip(g,s)}g.drawImage(src,0,0);const t=src.getContext('2d');t.save();t.beginPath();if(s)selClip(t,s);else{t.rect(x,y,w,h);t.clip()}t.clearRect(0,0,W,H);t.restore();return c};
+snap();const multi=rest.map((r,i)=>({id:fs[i].id,rest:r,c:cut(r)})),c=cut(work);S.at={lid:S.lid,cur:S.cur};S.xf={c,multi,m:s?selBox(s,{x,y,w,h}):null,q:[[x,y],[x+w,y],[x+w,y+h],[x,y+h]]};render();return true}
+function xfBegin(){const l=L(),f=l&&fa(l,S.cur);if(S.xf)return true;if(l&&l.type=='vector')return vxfBegin();if(!l||l.type!='raster'||l.locked||!l.vis||!f||!f.img||cyBlock())return false;commitFloat();const more=multiTargets();if(more.length)return multiBegin(more);const r=lift();if(!r)return false;snap();S.xf={c:r.c,m:S.sel?selBox(S.sel,r):null,q:[[r.x,r.y],[r.x+r.w,r.y],[r.x+r.w,r.y+r.h],[r.x,r.y+r.h]]};render();return true}
+const wp=document.createElement('canvas');
+function warp(c,im,q,fast){const mode=S.saa?S.xi||'bilinear':'nearest',w=im.width,h=im.height,[x0,y0]=q[0],[x1,y1]=q[1],[x2,y2]=q[2],[x3,y3]=q[3],dx1=x1-x2,dx2=x3-x2,dx3=x0-x1+x2-x3,dy1=y1-y2,dy2=y3-y2,dy3=y0-y1+y2-y3;let g=0,k=0;
+if(Math.abs(dx3)>1e-6||Math.abs(dy3)>1e-6){const den=dx1*dy2-dx2*dy1;if(!den)return;g=(dx3*dy2-dx2*dy3)/den;k=(dx1*dy3-dx3*dy1)/den}
+const a=x1-x0+g*x1,b=x3-x0+k*x3,d=y1-y0+g*y1,e=y3-y0+k*y3;if(!g&&!k&&a==w&&!b&&!d&&e==h&&Number.isInteger(x0)&&Number.isInteger(y0)){c.drawImage(im,x0,y0);return}if(!g&&!k&&(fast||mode=='bilinear')){c.save();c.imageSmoothingEnabled=mode!='nearest';c.transform(a/w,d/w,b/h,e/h,x0,y0);c.drawImage(im,0,0);c.restore();return}
+const R=[[e-y0*k,-(b-x0*k),b*y0-x0*e],[-(d-y0*g),a-x0*g,-(a*y0-x0*d)],[d*k-e*g,-(a*k-b*g),a*e-b*d]],cw=c.canvas.width,ch=c.canvas.height,X=q.map(p=>p[0]),Y=q.map(p=>p[1]),
+xs=Math.max(0,Math.floor(Math.min(...X))),xe=Math.min(cw,Math.ceil(Math.max(...X))),ys=Math.max(0,Math.floor(Math.min(...Y))),ye=Math.min(ch,Math.ceil(Math.max(...Y)));if(xe<=xs||ye<=ys)return;
+const sd=(im._d||(im._d=im.getContext('2d').getImageData(0,0,w,h))).data,out=new ImageData(xe-xs,ye-ys),od=out.data;
+for(let y=ys;y<ye;y++)for(let x=xs;x<xe;x++){const px=x+.5,py=y+.5,Z=R[2][0]*px+R[2][1]*py+R[2][2];if(!Z)continue;const u=(R[0][0]*px+R[0][1]*py+R[0][2])/Z,v=(R[1][0]*px+R[1][1]*py+R[1][2])/Z;if(u<0||v<0||u>=1||v>=1)continue;
+if(mode=='nearest'){const o=((y-ys)*(xe-xs)+(x-xs))*4,i=(clamp(Math.floor(u*w),0,w-1)+clamp(Math.floor(v*h),0,h-1)*w)*4;od[o]=sd[i];od[o+1]=sd[i+1];od[o+2]=sd[i+2];od[o+3]=sd[i+3];continue}
+const fx=u*w-.5,fy=v*h-.5,ix=Math.floor(fx),iy=Math.floor(fy),tx=fx-ix,ty=fy-iy;let r=0,gg=0,bb=0,aa=0;
+if(mode=='bicubic'){const kw=t=>[((-.5*t+1)*t-.5)*t,(1.5*t-2.5)*t*t+1,((-1.5*t+2)*t+.5)*t,(.5*t-.5)*t*t],wx=kw(tx),wy=kw(ty);
+for(let j=0;j<4;j++){const yy=clamp(iy-1+j,0,h-1);for(let n=0;n<4;n++){const xx=clamp(ix-1+n,0,w-1),i=(yy*w+xx)*4,al=sd[i+3]*wx[n]*wy[j];r+=sd[i]*al;gg+=sd[i+1]*al;bb+=sd[i+2]*al;aa+=al}}}
+else for(let m=0;m<4;m++){const xx=clamp(ix+(m&1),0,w-1),yy=clamp(iy+(m>>1),0,h-1),wt=((m&1)?tx:1-tx)*((m>>1)?ty:1-ty),i=(yy*w+xx)*4,al=sd[i+3]*wt;r+=sd[i]*al;gg+=sd[i+1]*al;bb+=sd[i+2]*al;aa+=al}
+if(aa>0){const o=((y-ys)*(xe-xs)+(x-xs))*4;od[o]=r/aa;od[o+1]=gg/aa;od[o+2]=bb/aa;od[o+3]=aa}}
+wp.width=xe-xs;wp.height=ye-ys;wp.getContext('2d').putImageData(out,0,0);c.drawImage(wp,xs,ys)}
+stage.addEventListener('pointerdown',e=>{if(S.play)play();if(e.button==1||S.space){S.pan={x:e.clientX-S.px,y:e.clientY-S.py};stage.setPointerCapture(e.pointerId);return}if(e.button)return;
+if(S.tool=='rot'){const r=stage.getBoundingClientRect();S.rg={a:Math.atan2(e.clientY-(r.top+r.height/2),e.clientX-(r.left+r.width/2)),r:S.rot||0,px:S.px,py:S.py};stage.setPointerCapture(e.pointerId);return}
+if(S.tool=='zoom')return zoomDown(e);if(vxDrag(VXE_S,e,stage))return;const p=P(e),t=S.tool,l=L();if(isAL(l)&&t!='pick')return note((l.type=='video'?'Video':'Audio')+' layers have nothing to draw on. Pick a raster or vector layer');if(l.locked&&t!='pick')return note('Layer is locked');if(!l.vis&&t!='pick')return note('Layer is hidden');if(t=='eraser'&&l.lock&&l.type=='raster')return note('Alpha lock is on for this layer');stage.setPointerCapture(e.pointerId);
+if(t=='pick'){const c=tmp.getContext('2d',{willReadFrequently:true});tmp.width=CW();tmp.height=CH();paint(c,S.cur,0,'p');const d=c.getImageData(clamp(p.x|0,0,CW()-1),clamp(p.y|0,0,CH()-1),1,1).data;if(d[3]){S.a=+(d[3]/255).toFixed(2);setColor(hex([d[0],d[1],d[2]]));recent()}return}
+if(t!='pick'&&t!='select'&&cyBlock())return;
+if(t=='select'){if(l.type!='raster')return note('This tool only works on raster layers');const md=e.altKey?'sub':e.shiftKey?'add':S.sx;if((md=='new'||e.altKey&&!e.shiftKey&&S.sx=='new')&&S.sel&&S.sel.w>2&&inSel(p)){if(!cyBlock())S.mv={x:p.x,y:p.y,ox:p.x,oy:p.y,tx:0,ty:0,alt:e.altKey};return}commitFloat();S.pre=hent();S.selBase=md!='new'?S.sel:null;S.selMode=md;S.sel=S.sm=='lasso'?{m:'lasso',pts:[[p.x,p.y]],x:p.x,y:p.y,w:0,h:0}:{m:S.sm,x:p.x,y:p.y,w:0,h:0,ox:p.x,oy:p.y};S.mkm={sh:e.shiftKey,al:e.altKey};S.mkLast=null;S.mk=1;render();return}
+if(t=='xf'){if(!xfBegin())return note('Nothing to transform on this frame');if(S.xf.vec)vxfApply();const h=xfHit(p),q0=S.xf.q.map(a=>[...a]);stage.style.cursor=xfCursor(h);
+if(h){if(h.k=='mv')S.xg={t:'mv',p,q0,alt:e.altKey};else{const H=h.H;S.xg={t:H.t,i:H.i,p,q0,c:H.c,a0:H.c?Math.atan2(p.y-H.c[1],p.x-H.c[0]):0}}if(S.xf.vec){vdStart(S.xf.vec.f,S.xf.vec.ini.map(t=>t.st),q0);S.vd.q=q0}}return}
+if(t=='fill'){if(l.type=='vector')return vBucket(p);if(l.type!='raster')return note('This tool only works on raster and vector layers');snap();const f=ensure();floodSel(p.x,p.y);f.img=work.toDataURL();img(f.img);recent();change();return}
+/* every brush / eraser press made during one continuous Shift hold shares a single undo step (S.sg = that history entry; any other history change ends the group) */
+{const sh=e.shiftKey&&(t=='brush'||t=='eraser')&&!((t=='brush'||t=='eraser')&&S.shape!='free');if(!(sh&&S.sg&&S.sg===S.hist[S.hist.length-1]))snap();S.sg=sh?S.hist[S.hist.length-1]:null}const f=ensure();S.sc=l.type=='raster'&&S.sel&&(t=='brush'||t=='eraser')?selRuns(S.sel):null;S.drawing=1;S.fast=t=='brush'||t=='eraser'?{}:null;S.sn=e.shiftKey&&(t=='brush'||t=='eraser')?{x:e.clientX,y:e.clientY,ax:null}:null;S.shu=0;S.mvd=0;S.dq={x:e.clientX,y:e.clientY};S.last=p;S.sp={...p};S.raw=p;S.bs={next:0,seed:Math.random()*1e9|0};recent();
+if(l.type=='raster'){base.width=tmp.width=work.width;base.height=tmp.height=work.height;base.getContext('2d').drawImage(work,0,0)}else if(t=='brush'){const w=vW(p.pr);S.penIn=e.pointerType=='pen';S.st={c:S.color,o:S.a*S.op,s:S.size,br:vBr(drawBr()),k:[vNode(p.x,p.y,w)]};if(BOILNEW.on)S.st.boil={...BOILNEW,sd:boilRand()};if(APNEW.ns)S.st.ns=1;if(APNEW.fill)S.st.fc=APNEW.fc||S.color;if(brRand(S.st.br)||S.st.br.du)S.st.br.seed=S.bs.seed;S.sraw=[{x:p.x,y:p.y,w}];f.strokes.push(S.st)}
+/* with a start point (same layer and frame) a Shift press draws the line to here at once; dragging on continues as a hor/ver stroke from here */
+const lp=e.shiftKey&&(t=='brush'||t=='eraser')&&S.lp&&S.lp.lid==l.id&&S.lp.at==S.cur?S.lp:null;
+if((t=='brush'||t=='eraser')&&S.shape!='free')S.shp={a:{x:p.x,y:p.y},last:p,moved:0};else{S.shp=null;if(lp)shiftLine(lp,p);else seg(p,p)}});
+/* the cursor for whichever transform box is on the canvas: transform / onion out-of-peg, video clips, or picked vector strokes */
+function boxCur(p){if(S.tool=='zoom'||S.tool=='rot'||S.space||S.play)return'';if(S.xf)return xfCur(p);const v=vxCur(VXE_S,p);if(v)return v;const g=S.tool=='select'&&vsPick(),b=g&&vBoxT(g.sts);return b?xfCur(p,vQ(b),S.z):''}
+stage.addEventListener('pointermove',e=>{if(S.pan){S.px=e.clientX-S.pan.x;S.py=e.clientY-S.pan.y;view();return}if(S.rg){const r=stage.getBoundingClientRect(),raw=S.rg.r+(Math.atan2(e.clientY-(r.top+r.height/2),e.clientX-(r.left+r.width/2))-S.rg.a)*180/Math.PI,dl=((e.shiftKey?Math.round(raw/15)*15:raw)-S.rg.r)*Math.PI/180,co=Math.cos(dl),si=Math.sin(dl);S.rot=S.rg.r+dl*180/Math.PI;S.px=S.rg.px*co-S.rg.py*si;S.py=S.rg.px*si+S.rg.py*co;view();return}const p=P(e);
+/* the cursor is left alone while a button is held, so it does not change in the middle of a drag */
+if(!e.buttons){const c=boxCur(p);if(c||stage.style.cursor)stage.style.cursor=c}
+if(S.drawing){if(!S.mvd&&Math.hypot(e.clientX-S.dq.x,e.clientY-S.dq.y)>=3)S.mvd=1;if(S.shp){if(S.mvd){S.shp.moved=1;S.shp.last=p;shapeDraw(e,p)}}else{const all=(S.st||L().type=='raster')&&!e.shiftKey&&!drawBr().sm&&e.getCoalescedEvents?e.getCoalescedEvents():[];if(all.length>1){S.sn=null;for(const c of all){S.raw=P(c);strokeTo(S.raw)}}else{const q=snapShift(e,p);S.raw=q;strokeTo(q)}}}else if(S.mk){const s=S.sel;if(s.m=='lasso'){const q=s.pts[s.pts.length-1];if(Math.hypot(p.x-q[0],p.y-q[1])>1.5){s.pts.push([p.x,p.y]);const xs=s.pts.map(a=>a[0]),ys=s.pts.map(a=>a[1]);s.x=Math.min(...xs);s.y=Math.min(...ys);s.w=Math.max(...xs)-s.x;s.h=Math.max(...ys)-s.y}}else{S.mkLast=p;selDrag(s,p,e)}render()}
+else if(S.mv){if(!S.fl){const more=multiTargets();if(more.some(f=>!img(f.img)))return;const r=lift();if(!r){S.mv=null;return}snap();if(more.length){S.fl=r;r.multi=multiCut(more,S.sel,r)}else{const t=fitContent(r);S.fl=t?t.fl:r;if(t)S.sel=t.sel}}const s=S.sel,M=S.mv,[tx,ty]=axisLock(Math.round(p.x-M.ox),Math.round(p.y-M.oy),e.shiftKey),dx=tx-M.tx,dy=ty-M.ty;
+/* Alt-drag: stamp a copy where the piece is before it moves on */
+if((dx||dy)&&!M.dup&&(M.alt||e.altKey)){M.dup=1;work.getContext('2d').drawImage(S.fl.c,S.fl.x,S.fl.y);for(const m of S.fl.multi||[])m.rest.getContext('2d').drawImage(m.c,S.fl.x,S.fl.y);S.rd=null}
+M.tx=tx;M.ty=ty;S.fl.x+=dx;S.fl.y+=dy;s.x+=dx;s.y+=dy;if(s.pts)s.pts=s.pts.map(q=>[q[0]+dx,q[1]+dy]);if(s.inv){s.bx=(s.bx||0)+dx;s.by=(s.by||0)+dy}render()}
+else if(S.xg){const g=S.xg,q0=g.q0,dx=p.x-g.p.x,dy=p.y-g.p.y;let q;
+if(g.t=='mv'){const[lx,ly]=axisLock(Math.round(dx),Math.round(dy),e.shiftKey);q=q0.map(a=>[a[0]+lx,a[1]+ly]);if((lx||ly)&&!g.dup&&!S.xf.on&&(g.alt||e.altKey)){g.dup=1;xfLeave(q0)}}
+else if(g.t=='rot'){const an=Math.atan2(p.y-g.c[1],p.x-g.c[0])-g.a0,co=Math.cos(an),si=Math.sin(an);q=q0.map(a=>{const x=a[0]-g.c[0],y=a[1]-g.c[1];return[g.c[0]+x*co-y*si,g.c[1]+x*si+y*co]})}
+else if(g.t=='c')q=S.xo=='p'?q0.map((a,i)=>i==g.i?[p.x,p.y]:a):scaleC(q0,g.i,[p.x,p.y],S.xp||e.shiftKey);
+else q=S.xo=='s'?shear(q0,g.i,dx,dy):scaleE(q0,g.i,[p.x,p.y],S.xp||e.shiftKey);
+S.xf.q=q;if(S.vd)S.vd.q=q;render()}});
+const end=()=>{S.rg=null;if(S.pan){S.pan=0;return}if(S.drawing){const l=L(),f=fa(l,S.cur);if(S.cmp||S.fast&&l.type=='raster'&&!S.shp){S.cmp=0;comp()}S.fast=null;if(S.shp&&!S.shp.moved){S.hist.pop();if(l.type!='raster'&&f&&S.st)f.strokes=f.strokes.filter(k=>k!==S.st);S.shp=null;S.drawing=0;S.st=null;S.sc=null;ui();render();return}if(l.type=='raster'){f.img=work.toDataURL();img(f.img)}else if(S.shp&&S.shp.pv)vecErase(f,S.shp.pv,S.size/2);else if(S.st&&S.sraw){const r=S.penIn?penRed():0;S.st.k=vFit(penCalm(S.sraw,r),vTol()*(1+r*.03));S.sraw=null}if(S.st&&APNEW.z&&S.st.k.length>1)S.st.z=1;/* a click, a Shift line or a Shift stroke leaves a start point for the next Shift press; a plain freehand stroke does not */
+S.lp=S.mvd&&!S.shu?null:{x:S.sp.x,y:S.sp.y,pr:S.sp.pr,lid:l.id,at:S.cur};S.drawing=0;S.st=null;S.sc=null;S.shp=null;change()}
+if(S.mk){S.mk=0;const s=S.sel,b=S.selBase,m=S.selMode;S.selBase=null;const bad=s.w<3||s.h<3||(s.m=='lasso'&&(s.pts.length<3||flatLasso(s.pts)));if(m=='new'||!m)S.sel=bad?null:s;else S.sel=bad?b:(m=='add'&&!b?s:selCombine(b,s,m));const fin=S.sel;if(S.pre&&!(fin&&fin===b)&&!(!fin&&!S.pre.sel)){S.hist.push(S.pre);if(S.hist.length>40)S.hist.shift();S.redo=[];ui()}S.pre=null;render()}S.mv=null;S.xg=null;S.rd=null;if(S.xf){S.vd=null;render()}};
+addEventListener('keyup',e=>{if(e.key=='Shift')S.sg=null},true);addEventListener('blur',()=>S.sg=null);
+stage.addEventListener('pointerup',end);stage.addEventListener('pointercancel',end);
+/* canvas zoom. Wheel keeps the point under the mouse in place; buttons and Ctrl+= / Ctrl+- zoom around the centre of the view */
+function zoomView(k){if(!S.doc)return;const z=clamp(S.z*k,.1,16),r=z/S.z;S.px*=r;S.py*=r;S.z=z;view()}
+stage.addEventListener('wheel',e=>{e.preventDefault();if(!S.doc||!e.deltaY)return;const dy=e.deltaY*(e.deltaMode==1?16:e.deltaMode==2?100:1),z=clamp(S.z*Math.exp(-dy*(e.ctrlKey?.01:.0015)),.1,16),k=z/S.z,r=stage.getBoundingClientRect(),mx=e.clientX-(r.left+r.width/2),my=e.clientY-(r.top+r.height/2);S.px=mx-(mx-S.px)*k;S.py=my-(my-S.py)*k;S.z=z;view()},{passive:false});
+/* zoom tool (scene): click zooms in around the pointer, Alt + click zooms out, dragging sideways zooms continuously */
+function zoomDown(e){stage.setPointerCapture(e.pointerId);const r=stage.getBoundingClientRect();S.zg={x:e.clientX,z:S.z,px:S.px,py:S.py,mx:e.clientX-(r.left+r.width/2),my:e.clientY-(r.top+r.height/2),m:0,out:e.altKey}}
+function zoomApply(g,z){z=clamp(z,.1,16);const k=z/g.z;S.px=g.mx-(g.mx-g.px)*k;S.py=g.my-(g.my-g.py)*k;S.z=z;view()}
+stage.addEventListener('pointermove',e=>{const g=S.zg;if(!g)return;const dx=e.clientX-g.x;if(!g.m){if(Math.abs(dx)<4)return;g.m=1}zoomApply(g,g.z*Math.exp(dx*.01))});
+const zoomEnd=()=>{const g=S.zg;S.zg=null;if(g&&!g.m)zoomApply(g,g.z*(g.out?1/1.5:1.5))};stage.addEventListener('pointerup',zoomEnd);stage.addEventListener('pointercancel',()=>S.zg=null);
+/* Alt shows the zoom-out cursor */
+for(const t of['keydown','keyup'])addEventListener(t,e=>{if(e.key=='Alt'){stage.classList.toggle('zo',e.altKey);{const m=$('#mvs');if(m)m.classList.toggle('zo',e.altKey)}}});addEventListener('blur',()=>{stage.classList.remove('zo');{const m=$('#mvs');if(m)m.classList.remove('zo')}});
+/* a middle click would otherwise start the browser's autoscroll */
+stage.addEventListener('mousedown',e=>{if(e.button==1)e.preventDefault()});
+/* ---------- Paste / drop images from the computer ---------- */
+/* an image becomes a canvas at its own pixel size; only what falls outside the canvas + overscan is cut (takeImages says so) */
+async function blobCanvas(b){const u=URL.createObjectURL(b);try{const i=await new Promise((ok,no)=>{const m=new Image();m.onload=()=>ok(m);m.onerror=no;m.src=u}),w=i.naturalWidth||300,h=i.naturalHeight||300,c=document.createElement('canvas');c.width=Math.max(1,w);c.height=Math.max(1,h);c.getContext('2d').drawImage(i,0,0);return c}finally{URL.revokeObjectURL(u)}}
+/* new frame at T on raster layer l, with the image centred; ins pushes later frames forward */
+function frameImg(l,T,c,ins){cyDone();commitFloat();snap();S.lid=l.id;const f={id:uid(),img:null,strokes:[]};if(ins)insertAt(l,T,mkClip(f,1));else makeAt(l,T,f);norm(l);S.cur=T;S.csel=new Set([clipAt(l,T).id]);fixN();syncWork();
+work.getContext('2d').drawImage(c,Math.round((work.width-c.width)/2),Math.round((work.height-c.height)/2));f.img=work.toDataURL();img(f.img);change()}
+/* an existing frame gets the image as a movable pasted piece; an empty position gets a new frame. Several images become consecutive frames. */
+async function takeImages(files,at){if(!S.doc||S.play)return;let l=at?at.l:L();if(l.type!='raster')l=[...S.doc.layers].reverse().find(x=>x.type=='raster');if(!l)return note('Add a raster layer first');if(l.locked)return note('Layer is locked');if(!l.vis)return note('Layer is hidden');
+const cs=[];for(const f of files){try{cs.push(await blobCanvas(f))}catch(e){}}if(!cs.length)return note('Could not read the image');{const big=cs.filter(c=>c.width>CW()||c.height>CH());if(big.length){const c=big[0];toast(`${big.length>1?'Some images are':'The image is'} larger than the canvas plus overscan (${CW()} × ${CH()} px; image ${c.width} × ${c.height} px), so the parts outside it are cut. Increase the overscan in project settings to keep them.`,6000)}}
+const T0=at?at.T:S.cur,hit=clipAt(l,T0);let first=1;
+for(const c of cs){if(first){first=0;if(hit&&hit.f){commitFloat();S.lid=l.id;go(T0);if(S.tool!='select'&&S.tool!='xf')tool('select');pastePx(0,{c,w:c.width,h:c.height})}else frameImg(l,T0,c,false)}
+else{const q=find(l,S.cur);frameImg(l,q.s+l.clips[q.i].d,c,true)}}}
+const imgFiles=dt=>[...(dt&&dt.files||[])].filter(f=>f.type.startsWith('image/'));
+const wsOn=()=>S.doc&&!$('#ws').hidden&&!$('#ds').open&&!$('#dl').open;
+/* one clipboard: copies go to the system clipboard as a PNG too; pasting takes whatever is there, and the app's own copy keeps its position (paste in place) */
+/* the browser may re-encode what we wrote, so "is this our own copy?" compares pixels, not bytes */
+async function sameImg(b){const c=S.cbC;if(!c||!b)return false;try{const bm=await createImageBitmap(b);if(bm.width!=c.width||bm.height!=c.height)return false;const t=document.createElement('canvas');t.width=c.width;t.height=c.height;const g=t.getContext('2d',{willReadFrequently:true});g.drawImage(bm,0,0);const x=g.getImageData(0,0,t.width,t.height).data,y=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+for(let i=0;i<x.length;i+=4){if(Math.abs(x[i+3]-y[i+3])>2)return false;if(y[i+3]>16&&(Math.abs(x[i]-y[i])>4||Math.abs(x[i+1]-y[i+1])>4||Math.abs(x[i+2]-y[i+2])>4))return false}return true}catch(e){return false}}
+function sysCopy(c,kind){S.vcbNew=0;S.cbK=kind;S.cbC=c;S.cbOnly=true;if(!navigator.clipboard||!window.ClipboardItem)return;try{const p=new Promise(r=>c.toBlob(r));navigator.clipboard.write([new ClipboardItem({'image/png':p})]).then(()=>{S.cbOnly=false}).catch(()=>{})}catch(e){}}
+async function sysBlob(){try{for(const it of await navigator.clipboard.read()){const t=it.types.find(t=>t.startsWith('image/'));if(t)return await it.getType(t)}}catch(e){}return null}
+function pasteInternal(ip){if(!S.cbp)return;const l=L();if(l.type!='raster')return note('Select a raster layer');if(l.locked)return note('Layer is locked');if(S.tool!='select'&&S.tool!='xf')tool('select');pastePx(ip)}
+async function pasteBlob(b,ip){if(S.cbK=='px'&&S.cbp&&await sameImg(b))return pasteInternal(ip);takeImages([b])}
+async function sysPaste(ip){if(S.cbOnly&&S.cbp)return pasteInternal(ip);const b=await sysBlob();if(b)return pasteBlob(b,ip);pasteInternal(ip)}
+async function pasteFramesAny(){if(hasTLCB())return tlPaste();const b=await sysBlob();if(b)takeImages([b],{l:L(),T:S.cur})}
+addEventListener('blur',()=>{S.cbOnly=false;S.vcbNew=0});
+addEventListener('paste',e=>{if(!wsOn()||/INPUT|TEXTAREA/.test(e.target.tagName)||e.target.isContentEditable)return;const fs=imgFiles(e.clipboardData);
+/* copied strokes go to a vector layer, unless an image was copied elsewhere since */
+const l=S.doc&&L();if(l&&l.type=='vector'&&S.vcb&&S.vcb.length&&(S.vcbNew||!fs.length)){e.preventDefault();return vPaste(!!S.pvs)}
+if(S.cbOnly&&S.cbp){e.preventDefault();return pasteInternal(!!S.pvs)}
+if(fs.length){e.preventDefault();fs.length>1?takeImages(fs):pasteBlob(fs[0],!!S.pvs)}else if(S.cbp){e.preventDefault();pasteInternal(!!S.pvs)}});
+/* drop on a frame position in the timeline, or on the canvas */
+let dz=null;const dzSet=el=>{if(dz&&dz!=el)dz.classList.remove('dz');dz=el;el&&el.classList.add('dz')};
+const dropAt=e=>{const t=e.target.closest?e.target:null,lane=t&&t.closest('#tl .lane');if(lane)return{el:lane,lane};return t&&t.closest('#stage')?{el:stage}:null};
+addEventListener('dragover',e=>{if(!e.dataTransfer||![...e.dataTransfer.types].includes('Files'))return;e.preventDefault();const a=wsOn()&&dropAt(e);e.dataTransfer.dropEffect=a?'copy':'none';dzSet(a?a.el:null)});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)dzSet(null)});
+addEventListener('drop',e=>{if(!e.dataTransfer||![...e.dataTransfer.types].includes('Files'))return;e.preventDefault();dzSet(null);if(!wsOn())return;const fs=imgFiles(e.dataTransfer),a=dropAt(e),au=audFiles(e.dataTransfer),vf=vidFiles(e.dataTransfer);if(vf.length&&a){const ll=a.lane&&S.doc.layers.find(x=>x.id==a.lane.dataset.l);vidImport(vf,ll&&ll.type=='video'?{l:ll,T:Math.max(0,(e.clientX-a.lane.getBoundingClientRect().left)/S.cw/S.doc.fps)}:null);return}if(au.length&&a){const ll=a.lane&&S.doc.layers.find(x=>x.id==a.lane.dataset.l);audImport(au,ll&&ll.type=='audio'?{l:ll,T:Math.max(0,(e.clientX-a.lane.getBoundingClientRect().left)/S.cw/S.doc.fps)}:null);return}if(!fs.length||!a)return;
+if(a.lane)takeImages(fs,{l:S.doc.layers.find(x=>x.id==a.lane.dataset.l),T:Math.max(0,Math.floor((e.clientX-a.lane.getBoundingClientRect().left)/S.cw))});else takeImages(fs)});
+/* held Space pans the canvas; Ctrl/Cmd+V is the system paste (Shift = paste in the same place) */
+addEventListener('keydown',e=>{if(!S.doc||$('#ws').hidden||$('#ds').open||$('#dl').open||/INPUT|TEXTAREA/.test(e.target.tagName)||e.target.isContentEditable)return;const k=e.key.toLowerCase(),m=e.ctrlKey||e.metaKey;if(m&&k=='v')S.pvs=e.shiftKey;else if(k==' '){e.preventDefault();S.space=1}});
+$('#dn').addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.tagName=='INPUT'&&e.target.type!='checkbox'){e.preventDefault();$('#dn').close('ok')}});
+$('#dn').onclose=async()=>{if($('#dn').returnValue!='ok')return;const d=newDoc({bl:clamp(+$('#nbl').value||0,0,1000),name:$('#nn').value.trim()||'Untitled',w:clamp(+$('#nw_').value||1920,16,4096),h:clamp(+$('#nh_').value||1080,16,4096),fps:clamp(+$('#nf').value||12,1,60),bg:$('#nbg').checked?$('#nb').value:''});if(!await Store.create(d))return;await list();open(d.id)};
+sizeButtons('#nw_','#nh_');
+/* actions for the two-finger quick menu. With no strokes picked, vector copy and cut take the whole frame, as raster does */
+function clearFrame(){const l=L();if(l.type!='raster'&&l.type!='vector')return note('Select a drawing layer');if(l.locked)return note('Layer is locked');if(!l.vis)return note('Layer is hidden');if(S.play)play();if(cyBlock())return;commitFloat();const c=clipAt(l,S.cur);if(!c||!c.f)return note('Nothing to clear');snap();const f=ensure();if(l.type=='vector'){f.strokes=[];S.vs=S.vn=null}else{work.getContext('2d').clearRect(0,0,work.width,work.height);f.img=work.toDataURL();img(f.img);S.sel=null}change()}
+function qmClip(k){if(S.play)play();vhideOff();const l=L();if(l.type!='raster'&&l.type!='vector')return note('Select a drawing layer');if(k=='paste'||l.type!='vector'||vsGet())return CMA[k]();const c=clipAt(l,S.cur),sts=c&&c.f&&c.f.strokes;if(!sts||!sts.length)return note('Nothing to '+k);if(k=='cut'&&l.locked)return note('Layer is locked');S.vcb=vcopy(sts);S.vcbNew=1;if(k=='cut')clearFrame();else toast('Copied',900)}
+/* deletes what the Delete key would; with nothing selected it says so (Clear frame empties the whole frame) */
+function qmDel(){if(S.play)play();if(!(S.asel.size||S.sel||S.fl||S.tool=='xf'||vsPick()))return note('Nothing selected');scDel({preventDefault(){}})}
+touchNav({menu:[['Clear frame',clearFrame,'qclear'],['Copy',()=>qmClip('copy'),'qcopy'],['Paste',()=>qmClip('paste'),'qpaste'],['Cut',()=>qmClip('cut'),'qcut'],['Delete selection',qmDel,'qdel']],el:stage,rot:1,on:()=>!!S.doc&&!$('#ws').hidden,draws:()=>S.tool=='zoom'||S.tool=='rot'||fingerDraws(),
+mark:()=>{const top=S.hist[S.hist.length-1],redo=S.redo,vs=S.vs,vn=S.vn;return()=>{const back=S.hist.length&&S.hist[S.hist.length-1]!==top;if(back){restore(S.hist.pop());S.redo=redo}/* the picked strokes and nodes are not part of history, so put them back by hand: a pinch never changes the selection */S.vs=vs;S.vn=vn;S.vdc=null;if(back)ui();render()}},
+get:()=>({z:S.z,x:S.px,y:S.py,r:S.rot||0}),set:v=>{S.z=v.z;S.px=v.x;S.py=v.y;S.rot=v.r;view()},
+undo:()=>$('#top [data-a=undo]').click(),redo:()=>$('#top [data-a=redo]').click()});
+$('#nw').onclick=()=>$('#dn').showModal();
+Store.init().then(()=>{homeBar();list()});
+
+</script></body></html>
