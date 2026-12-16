@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kulô boil lab</title>
+<link rel="icon" href="../icons/favicon.png">
+<meta name="claude:search" content="Interactive lab for Kulô's boiling lines. Move sliders for boil and brush properties and watch a vector stroke redraw, or draw your own. Black and white.">
+<style>
+:root{--bg:#fff;--fg:#000;--mu:#666;--ln:#ddd;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#000;--fg:#fff;--mu:#999;--ln:#333;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#000;--fg:#fff;--mu:#999;--ln:#333;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:inherit}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
+main{display:grid;grid-template-columns:minmax(0,3fr) minmax(260px,2fr);gap:24px;padding:20px;max-width:1200px;margin:auto}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+h1{margin:0;font-size:28px}h2{font-size:16px;margin:24px 0 4px;border-bottom:1px solid var(--ln)}p{margin:4px 0;color:var(--mu)}
+.view{position:sticky;top:env(safe-area-inset-top,0);align-self:start;background:var(--bg);z-index:1}
+canvas{width:100%;background:#fff;border:1px solid var(--ln);display:block}
+#c{touch-action:none;cursor:crosshair;margin:8px 0}#strip{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
+label{display:grid;grid-template-columns:120px 1fr 64px;gap:8px;align-items:center;margin:5px 0}
+input[type=range]{width:100%;accent-color:var(--fg)}input[type=number],button{font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--ln);border-radius:4px;padding:2px 6px;width:100%}
+button{width:auto;cursor:pointer;padding:4px 10px}[role=tablist]{display:flex;gap:4px}[role=tablist] button{flex:1;font-weight:600}button[aria-selected=true]{background:var(--fg);color:var(--bg)}code{font-size:12px;word-break:break-all}
+</style></head><body><main>
+<div class="view"><h1>Kulô boil lab</h1><p>Drag on the canvas to draw your own line.</p>
+<canvas id="c" width="640" height="420"></canvas>
+<p><button id="play">Pause</button> <button id="shape">Default shape</button> <button id="reset">Reset values</button> <label style="display:inline"><input type="checkbox" id="fill"> Fill</label></p>
+<div id="strip"></div><p>The strip shows each drawing in the cycle.</p><code id="out"></code></div>
+<div id="ctl"></div>
+</main>
+<script>
+// key, label, min, max, default, step
+// tab, category, settings
+const G=[
+['boil','Timing',[['r','Boil rate /s',1,30,8],['n','Drawings per cycle',2,8,3]]],
+['boil','Line distortion',[['a','Strength px',.5,50,3,.5],['s','Wave size px',4,400,30],['wr','Wave irregularity %',0,100,0]]],
+['boil','Position jitter',[['ox','Horizontal px',0,30,0,.5],['oy','Vertical px',0,30,0,.5]]],
+['boil','Weight pulsing',[['bl','Pulse amount %',0,100,0],['bsp','Pulse spacing px',6,300,60],['bsr','Spacing irregularity %',0,100,30],['bx','Pulse variation %',0,100,50]]],
+['boil','Stroke variation',[['rd','Independence %',0,100,0],['sd','Random seed',1,999,7]]],
+['boil','Brush animation (proposed, not in Kulô)',[['bj','Reshuffle (0 or 1)',0,1,0],['bw','Size flicker %',0,100,0],['bp','Pressure wobble %',0,100,0],['bo','Opacity flicker %',0,100,0],['bh','Hardness flicker %',0,100,0],['bg','Angle wobble °',0,90,0],['bn','Roundness wobble %',0,100,0]]],
+['brush','Tip shape',[['w','Size px',1,60,10],['hard','Hardness %',0,100,100],['rnd','Roundness %',5,100,100],['ang','Angle °',0,180,0]]],
+['brush','Stroke',[['sp','Spacing %',1,200,8],['op','Opacity %',5,100,100],['taper','Pressure taper %',0,100,50]]],
+['brush','Randomness',[['sc','Scatter %',0,200,0],['sj','Size jitter %',0,100,0],['aj','Angle jitter %',0,100,0]]]];
+const P={},$=q=>document.querySelector(q),ctl=$('#ctl');
+ctl.innerHTML='<div role="tablist"><button role="tab" data-t="boil" aria-selected="true">Boiling (animated)</button><button role="tab" data-t="brush" aria-selected="false">Brush (static)</button></div><div id="boil"></div><div id="brush" hidden></div>';
+for(const b of ctl.querySelectorAll('[role=tab]'))b.onclick=()=>{for(const o of ctl.querySelectorAll('[role=tab]')){o.setAttribute('aria-selected',o===b);$('#'+o.dataset.t).hidden=o!==b}};
+for(const[tab,t,list]of G){const pane=$('#'+tab);pane.insertAdjacentHTML('beforeend',`<h2>${t}</h2>`);
+for(const[k,n,lo,hi,v,st=1]of list){P[k]=v;const a=`min="${lo}" max="${hi}" step="${st}" value="${v}" data-k="${k}"`;
+pane.insertAdjacentHTML('beforeend',`<label>${n}<input type="range" ${a}><input type="number" ${a} aria-label="${n}"></label>`)}}
+$('#boil').insertAdjacentHTML('beforeend','<p>Reshuffle only shows when Scatter, Size jitter or Angle jitter (Brush tab) is above 0.</p>');
+const bhash=(i,j,k)=>{let h=Math.imul(i,374761393)^Math.imul(j,668265263)^Math.imul(k+1,1274126177);h=Math.imul(h^(h>>>13),1103515245);return((h^(h>>>16))>>>0)/2147483647.5-1};
+const bnoise=(x,y,k)=>{const i=Math.floor(x),j=Math.floor(y),f=t=>t*t*(3-2*t),u=f(x-i),v=f(y-j);return(bhash(i,j,k)*(1-u)+bhash(i+1,j,k)*u)*(1-v)+(bhash(i,j+1,k)*(1-u)+bhash(i+1,j+1,k)*u)*v};
+const rand=(n,x)=>(bhash(n,x,5)+1)/2;
+function base(){const o=[];for(let i=0;i<=160;i++){const t=i/160*6.1;o.push([320+Math.cos(t)*(190+25*Math.sin(3*t)),210+Math.sin(t)*140,.5+.5*Math.sin(i/160*Math.PI)])}return o}
+let line=base();
+function draw(c,ph){
+const{a,s,r,n,wr,ox,oy,rd:RD,sd,bl,bsp,bsr,bx}=P,rd=RD/100,k=ph*2,own=rd?k+(sd%9973+1)*32:0,am=rd?a*(1+rd*.6*bhash(sd,1,0)):a;
+const jump=(o,i)=>{let v=bhash(ph,i,7);v+=(bhash(ph,i,own+7)-v)*rd;return o*v},jx=jump(ox,1),jy=jump(oy,2);
+let len=0,prev;
+const f=line.map(([px,py,pr])=>{let x=px/s,y=py/s;if(prev)len+=Math.hypot(px-prev[0],py-prev[1]);prev=[px,py];
+if(wr){const u=x/2.5,v=y/2.5;x+=wr/100*.9*bnoise(u,v,k+2000);y+=wr/100*.9*bnoise(u,v,k+2001)}
+let dx=bnoise(x,y,k),dy=bnoise(x,y,k+1);if(rd){dx+=(bnoise(x,y,own)-dx)*rd;dy+=(bnoise(x,y,own+1)-dy)*rd}
+return[px+am*dx+jx,py+am*dy+jy,pr,len]});
+const bk=k+(rd>.5?(sd%9973+1)*32:0),shift=ph/P.n+(rd?rd*bhash(sd,2,0)*.5:0),at=i=>i+bsr/100*.45*bhash(i,bk,3000),size=i=>1-bx/100*(bhash(i,bk,3001)+1)/2;
+const blob=l=>{if(!bl)return 1;const t=l/bsp+shift;let i=Math.floor(t);if(t<at(i))i--;else if(t>=at(i+1))i++;const u=(t-at(i))/(at(i+1)-at(i));return Math.max(.1,1+bl/100*(size(i)+(size(i+1)-size(i))*u)*Math.cos(u*2*Math.PI))};
+c.clearRect(0,0,640,420);
+if($('#fill').checked){c.beginPath();f.forEach(p=>c.lineTo(p[0],p[1]));c.fillStyle='#ccc';c.fill()}
+const wob=i=>bhash(ph,i,91),seed=sd+(P.bj?ph*7919:0),
+hard=Math.max(0,Math.min(100,P.hard-P.bh*rand(ph,3))),alpha=P.op/100*(1-P.bo/100*rand(ph,2)),
+q=Math.max(.05,P.rnd/100*(1-P.bn/100*rand(ph,4))),ang=(P.ang+P.bg*wob(5))*Math.PI/180;
+let num=0,left=0;
+for(let i=1;i<f.length;i++){const A=f[i-1],B=f[i],D=Math.hypot(B[0]-A[0],B[1]-A[1]);let t=left;
+while(t<D){const m=t/D,l=A[3]+(B[3]-A[3])*m;let pr=A[2]+(B[2]-A[2])*m;pr+=P.bp/100*bnoise(l/50,ph*9,4)*.8;
+let d=P.w*(1-P.taper/100*(1-Math.max(0,Math.min(1,pr))))*blob(l)*(1+P.bw/100*bnoise(l/40,ph*5,8));
+num++;if(P.sj)d*=1-P.sj/100*rand(num,seed+1);d=Math.max(.5,d);
+let x=A[0]+(B[0]-A[0])*m,y=A[1]+(B[1]-A[1])*m;
+if(P.sc){const g=rand(num,seed+2)*6.283,R=Math.sqrt(rand(num,seed+3))*d*P.sc/100;x+=Math.cos(g)*R;y+=Math.sin(g)*R}
+c.save();c.translate(x,y);c.rotate(-ang+(rand(num,seed+4)*2-1)*Math.PI*P.aj/100);c.scale(1,q);
+const R=d/2;c.globalAlpha=alpha;
+if(hard<100){const g=c.createRadialGradient(0,0,R*hard/100,0,0,R);g.addColorStop(0,'#000');g.addColorStop(1,'#0000');c.fillStyle=g}else c.fillStyle='#000';
+c.beginPath();c.arc(0,0,R,0,7);c.fill();c.restore();
+t+=Math.max(.5,d*P.sp/100)}left=t-D}}
+const main=$('#c'),mc=main.getContext('2d'),strip=$('#strip');let playing=true,dirty=true,seen=-1,down=false;
+function thumbs(){strip.innerHTML='';for(let i=0;i<P.n;i++){const t=document.createElement('canvas');t.width=640;t.height=420;draw(t.getContext('2d'),i);strip.append(t)}
+$('#out').textContent=JSON.stringify(P)}
+function loop(ms){const ph=playing?Math.floor(ms/1000*P.r)%P.n:Math.max(0,seen%P.n);if(dirty||ph!==seen){draw(mc,ph);if(dirty&&!down)thumbs();dirty=down;seen=ph}requestAnimationFrame(loop)}
+ctl.oninput=e=>{const{k}=e.target.dataset,v=e.target.value;if(!k||v===''||!e.target.validity.valid)return;P[k]=+v;for(const i of ctl.querySelectorAll(`[data-k="${k}"]`))if(i!==e.target)i.value=v;dirty=true};
+const pt=e=>{const b=main.getBoundingClientRect();return[(e.clientX-b.left)*640/b.width,(e.clientY-b.top)*420/b.height,e.pointerType=='pen'?e.pressure:.8]};
+main.onpointerdown=e=>{down=true;main.setPointerCapture(e.pointerId);line=[pt(e)];dirty=true};
+main.onpointermove=e=>{if(down){const p=pt(e),l=line.at(-1);if(Math.hypot(p[0]-l[0],p[1]-l[1])>3){line.push(p);dirty=true}}};
+main.onpointerup=main.onpointercancel=()=>{down=false;dirty=true};
+$('#play').onclick=e=>{playing=!playing;e.target.textContent=playing?'Pause':'Play'};
+$('#shape').onclick=()=>{line=base();dirty=true};
+$('#fill').onchange=()=>dirty=true;
+$('#reset').onclick=()=>{for(const[,,l]of G)for(const x of l)P[x[0]]=x[4];for(const i of ctl.querySelectorAll('input'))i.value=P[i.dataset.k];dirty=true};
+requestAnimationFrame(loop);
+</script></body></html>
