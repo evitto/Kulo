@@ -1,5 +1,10 @@
 # Kulô
 
+<p>
+  <a href="https://evitto.github.io/Kulo/"><img src="kulo-button.svg" alt="Open Kulô" width="140" height="44"></a>
+  <a href="https://paypal.me/EzraelVitto"><img src="kulo-donate.svg" alt="Donate with PayPal" width="112" height="44"></a>
+</p>
+
 A minimalist vector animation app for the browser, centred on boiling lines. *Kulô* is Filipino for "boil".
 
 ## What it does
